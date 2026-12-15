@@ -4,7 +4,7 @@
 
 <h1 align="center">Cadence for Android</h1>
 
-<p align="center">A local music player for Android. Also available for <a href="https://github.com/sachinth19/Cadence">macOS</a>.</p>
+<p align="center">A local music player for Android. Also available for <a href="https://github.com/sachinth19/Cadence">macOS</a>.<br><a href="https://sachinth19.github.io/Cadence/">sachinth19.github.io/Cadence</a></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
