@@ -35,6 +35,8 @@ class PlaybackService : MediaSessionService() {
                 )
             )
             .build()
+            // Registering it here shows the notification whether or not the app is open.
+            .also { addSession(it) }
     }
 
     private fun button(icon: Int, name: String, command: SessionCommand) =

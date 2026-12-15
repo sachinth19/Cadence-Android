@@ -42,6 +42,11 @@ class UiState(private val prefs: SharedPreferences) {
     var artworkBackground by mutableStateOf(prefs.getBoolean("artworkBackground", false))
         private set
 
+    /** Whether the app has already asked to show the playback notification. */
+    var askedForNotifications: Boolean
+        get() = prefs.getBoolean("askedForNotifications", false)
+        set(value) = prefs.edit().putBoolean("askedForNotifications", value).apply()
+
     fun open(page: Page) {
         this.page = page
         closeSearch()

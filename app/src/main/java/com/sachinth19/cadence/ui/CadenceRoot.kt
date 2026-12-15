@@ -1,6 +1,9 @@
 package com.sachinth19.cadence.ui
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,11 +52,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.sachinth19.cadence.CadenceApp
 import kotlinx.coroutines.launch
@@ -90,6 +95,7 @@ fun CadenceRoot(app: CadenceApp) {
             val metal = pal.isRetro && (ui.showPlayer || ui.showEqualizer)
             SystemBarIcons(darkStatus = !pal.isDark || metal, darkNavigation = !pal.isDark || pal.isRetro)
             val importer = rememberImporter(app)
+            NotificationPermission()
 
             Box(
                 Modifier
@@ -119,6 +125,24 @@ fun CadenceRoot(app: CadenceApp) {
                 null -> Unit
             }
             RenameDialog()
+        }
+    }
+}
+
+/** Asks once, when the first song starts, so the playback notification can appear on Android 13 and later. */
+@Composable
+private fun NotificationPermission() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val ui = LocalUi.current
+    val context = LocalContext.current
+    val isPlaying = LocalPlayer.current.isPlaying
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(isPlaying) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val granted = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        if (isPlaying && !granted && !ui.askedForNotifications) {
+            ui.askedForNotifications = true
+            launcher.launch(permission)
         }
     }
 }
