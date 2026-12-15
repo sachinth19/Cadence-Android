@@ -21,7 +21,7 @@
 - 10-band, 32-band and parametric equalizer, bass boost, limiter, balance
 - Playback speed, sleep timer, A-B repeat, bookmarks, 10-second skip
 - Live spectrum visualizer
-- Themes: Retro Deck, Pitch Black, Normal, Synthwave, Terminal; custom accent colours
+- Themes: Pitch Black (default), Retro Deck, Normal, Synthwave, Terminal; custom accent colours
 - Mini player, notification, lock screen and headset controls
 
 ## Install

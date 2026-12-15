@@ -31,7 +31,7 @@ class UiState(private val prefs: SharedPreferences) {
     var sheet by mutableStateOf<Sheet?>(null)
     var renamingPlaylist by mutableStateOf<String?>(null)
 
-    var theme by mutableStateOf(AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.Retro)
+    var theme by mutableStateOf(AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.PitchBlack)
         private set
     var accent by mutableStateOf(AccentChoice.entries.firstOrNull { it.name == prefs.getString("accent", null) } ?: AccentChoice.Theme)
         private set

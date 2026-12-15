@@ -15,5 +15,5 @@ First release.
 - Playback speed (0.5×–2×), sleep timer, A-B repeat, bookmarks, balance and a peak limiter.
 - 10-band, 32-band and parametric equalizer with response curve, 13 presets, preamp and bass boost.
 - Live spectrum visualizer.
-- Themes: Retro Deck, Pitch Black, Normal, Synthwave, Terminal, with custom accent colours.
+- Themes: Pitch Black (default), Retro Deck, Normal, Synthwave, Terminal, with custom accent colours.
 - Mini player, notification, lock screen and headset controls.

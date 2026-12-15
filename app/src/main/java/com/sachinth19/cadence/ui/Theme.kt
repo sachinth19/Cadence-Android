@@ -34,8 +34,8 @@ import com.sachinth19.cadence.data.Library
 import kotlin.math.roundToInt
 
 enum class AppTheme(val title: String) {
-    Retro("Retro Deck"),
     PitchBlack("Pitch Black"),
+    Retro("Retro Deck"),
     Normal("Normal"),
     Synthwave("Synthwave"),
     Terminal("Terminal"),
