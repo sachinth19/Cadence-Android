@@ -103,11 +103,12 @@ fun Modifier.brushedMetal() = drawWithCache {
 fun Modifier.walnut() = drawWithCache {
     val base = Brush.horizontalGradient(listOf(Retro.walnutDark, Retro.walnutLight, Retro.walnutDark))
     val unit = 1.dp.toPx()
+    val width = size.width / unit
     val height = size.height / unit
     val grain = buildList {
         var x = 1.5f
         var i = 0
-        while (x < size.width / unit) {
+        while (x < width) {
             val path = Path()
             path.moveTo(x * unit, 0f)
             var y = 0f

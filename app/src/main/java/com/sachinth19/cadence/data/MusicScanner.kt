@@ -99,7 +99,7 @@ class MusicScanner(private val context: Context, private val artwork: Artwork) {
                 duration = durationMs / 1000.0,
                 artworkKey = retriever.embeddedPicture?.let { artwork.store(it, artId) },
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             return null
         } finally {
             runCatching { retriever.release() }
