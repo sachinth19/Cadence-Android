@@ -1,0 +1,270 @@
+package com.sachinth19.cadence.ui
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.DeviceFontFamilyName
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sachinth19.cadence.audio.Equalizer
+import com.sachinth19.cadence.audio.Player
+import com.sachinth19.cadence.data.Artwork
+import com.sachinth19.cadence.data.Library
+import kotlin.math.roundToInt
+
+enum class AppTheme(val title: String) {
+    Retro("Retro Deck"),
+    PitchBlack("Pitch Black"),
+    Normal("Normal"),
+    Synthwave("Synthwave"),
+    Terminal("Terminal"),
+}
+
+/** User-chosen accent colour; [Theme] keeps each theme's own. */
+enum class AccentChoice(val title: String, val color: Color?) {
+    Theme("Theme Default", null),
+    Blue("Blue", Color(0xFF0A85FF)),
+    Purple("Purple", Color(0xFFB052DE)),
+    Pink("Pink", Color(0xFFFF389E)),
+    Red("Red", Color(0xFFFF453B)),
+    Orange("Orange", Color(0xFFFF9E0A)),
+    Yellow("Yellow", Color(0xFFFFD60A)),
+    Green("Green", Color(0xFF33D64A)),
+    Teal("Teal", Color(0xFF40C7D9)),
+    Graphite("Graphite", Color(0xFF999999)),
+}
+
+/** Colours and type of the Retro Deck. */
+object Retro {
+    val amber = Color(1.0f, 0.70f, 0.18f)
+    val lcdGreen = Color(0.55f, 1.0f, 0.62f)
+    val red = Color(0.85f, 0.12f, 0.06f)
+    val cream = Color(0.96f, 0.92f, 0.80f)
+    val screen = Color(0.075f, 0.068f, 0.062f)
+    val sidebar = Color(0.105f, 0.088f, 0.072f)
+    val walnutDark = Color(0.20f, 0.11f, 0.055f)
+    val walnutLight = Color(0.42f, 0.25f, 0.13f)
+    val ink = Color(0.12f, 0.15f, 0.45f)
+
+    private val condensed = FontFamily(Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Black))
+    private val casual = FontFamily(Font(DeviceFontFamilyName("casual"), FontWeight.Normal))
+
+    fun lcd(size: Float) =
+        TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+
+    fun display(size: Float) = TextStyle(fontSize = size.sp, fontWeight = FontWeight.Black, fontFamily = condensed)
+
+    fun handwriting(size: Float) = TextStyle(fontSize = size.sp, fontFamily = casual)
+
+    /** Text stamped into a metal faceplate. */
+    fun engraved(size: Float = 8.5f) = TextStyle(
+        fontSize = size.sp,
+        fontWeight = FontWeight.Black,
+        letterSpacing = 0.12f.emOf(size),
+        color = Color.Black.copy(alpha = 0.62f),
+        shadow = Shadow(Color.White.copy(alpha = 0.55f), Offset(0f, 1.5f), 0f),
+    )
+
+    private fun Float.emOf(size: Float) = (this * size).sp
+}
+
+/** Glowing LCD, LED or neon text. */
+fun TextStyle.glow(color: Color, radius: Float = 3f): TextStyle =
+    copy(color = color, shadow = if (radius > 0) Shadow(color.copy(alpha = 0.75f), blurRadius = radius * 4) else null)
+
+class Palette(
+    val theme: AppTheme,
+    val isDark: Boolean,
+    val background: Color,
+    val sidebar: Color,
+    val text: Color,
+    val secondaryText: Color,
+    val accent: Color,
+    val numbers: Color,
+    val list: TextStyle,
+    val heading: TextStyle,
+    /** Glow radius for accent text (0 = none). */
+    val glow: Float,
+    val buttonFill: Color,
+    val buttonText: Color,
+    val bar: Brush,
+    val barLine: Color,
+    /** Colours across the visualizer, left to right. */
+    val visualizer: List<Color>,
+    val eqPanel: Color,
+) {
+    val isRetro get() = theme == AppTheme.Retro
+    val isTerminal get() = theme == AppTheme.Terminal
+    val isSynthwave get() = theme == AppTheme.Synthwave
+
+    /** Small labels: monospaced where the theme is. */
+    val caption = list.copy(fontSize = 11.sp)
+
+    val buttonShape: Shape
+        get() = when (theme) {
+            AppTheme.Retro -> RoundedCornerShape(4.dp)
+            AppTheme.Terminal -> RectangleShape
+            else -> CircleShape
+        }
+
+    /** Section names are in capitals on the deck, e.g. "PLAY". */
+    fun label(text: String) = if (isRetro) text.uppercase() else text
+
+    /** Page titles: "> songs" style prompt in Terminal. */
+    fun title(text: String) = when (theme) {
+        AppTheme.Retro -> text.uppercase()
+        AppTheme.Terminal -> "> $text"
+        else -> text
+    }
+
+    fun visualizerColor(index: Int, count: Int): Color {
+        if (visualizer.size < 2 || count < 2) return visualizer.first()
+        return visualizer[(index.toFloat() / (count - 1) * (visualizer.size - 1)).roundToInt()]
+    }
+
+    companion object {
+        private fun gray(value: Float) = Color(value, value, value)
+
+        private fun type(size: Float, family: FontFamily = FontFamily.Default, weight: FontWeight = FontWeight.Normal) =
+            TextStyle(fontSize = size.sp, fontFamily = family, fontWeight = weight)
+
+        fun of(theme: AppTheme, systemDark: Boolean, customAccent: Color?): Palette = when (theme) {
+            AppTheme.Retro -> {
+                val accent = customAccent ?: Retro.amber
+                Palette(
+                    theme = theme, isDark = true,
+                    background = Retro.screen, sidebar = Retro.sidebar,
+                    text = Retro.cream, secondaryText = Retro.cream.copy(alpha = 0.6f),
+                    accent = accent, numbers = Retro.lcdGreen.copy(alpha = 0.8f),
+                    list = type(13f, FontFamily.Monospace),
+                    heading = Retro.display(26f).glow(accent, 4f), glow = 3f,
+                    buttonFill = gray(0.85f), buttonText = Color.Black,
+                    bar = SolidColor(Retro.screen), barLine = Color.Black,
+                    visualizer = listOf(Retro.lcdGreen, Retro.amber, Retro.red), eqPanel = gray(0.09f),
+                )
+            }
+            AppTheme.PitchBlack -> Palette(
+                theme = theme, isDark = true,
+                background = Color.Black, sidebar = Color.Black,
+                text = gray(0.93f), secondaryText = gray(0.55f),
+                accent = customAccent ?: Color.White, numbers = gray(0.5f),
+                list = type(14f),
+                heading = type(26f, weight = FontWeight.Bold).copy(color = gray(0.93f)), glow = 0f,
+                buttonFill = Color.White, buttonText = Color.Black,
+                bar = SolidColor(Color.Black), barLine = Color.White.copy(alpha = 0.1f),
+                visualizer = listOf(customAccent ?: Color.White), eqPanel = gray(0.06f),
+            )
+            AppTheme.Normal -> {
+                val accent = customAccent ?: if (systemDark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+                val text = if (systemDark) gray(0.95f) else gray(0.1f)
+                Palette(
+                    theme = theme, isDark = systemDark,
+                    background = if (systemDark) gray(0.11f) else Color.White,
+                    sidebar = if (systemDark) gray(0.15f) else gray(0.965f),
+                    text = text, secondaryText = text.copy(alpha = 0.6f),
+                    accent = accent, numbers = text.copy(alpha = 0.6f),
+                    list = type(14f),
+                    heading = type(26f, weight = FontWeight.Bold).copy(color = text), glow = 0f,
+                    buttonFill = accent, buttonText = Color.White,
+                    bar = SolidColor(if (systemDark) gray(0.15f) else gray(0.965f)),
+                    barLine = text.copy(alpha = 0.1f),
+                    visualizer = listOf(accent), eqPanel = text.copy(alpha = 0.06f),
+                )
+            }
+            AppTheme.Synthwave -> {
+                val pink = Color(1.0f, 0.22f, 0.62f)
+                val cyan = Color(0.25f, 0.92f, 1.0f)
+                val purple = Color(0.62f, 0.32f, 1.0f)
+                val accent = customAccent ?: pink
+                Palette(
+                    theme = theme, isDark = true,
+                    background = Color(0.075f, 0.03f, 0.13f), sidebar = Color(0.10f, 0.035f, 0.17f),
+                    text = Color(0.98f, 0.92f, 1.0f), secondaryText = Color(0.72f, 0.62f, 0.95f),
+                    accent = accent, numbers = cyan,
+                    list = type(14f),
+                    heading = type(28f, weight = FontWeight.Black).copy(fontStyle = FontStyle.Italic).glow(accent, 6f),
+                    glow = 6f,
+                    buttonFill = accent, buttonText = Color.White,
+                    bar = Brush.verticalGradient(listOf(Color(0.16f, 0.04f, 0.26f), Color(0.05f, 0.02f, 0.12f))),
+                    barLine = pink,
+                    visualizer = listOf(pink, purple, cyan), eqPanel = Color(0.05f, 0.02f, 0.10f),
+                )
+            }
+            AppTheme.Terminal -> {
+                val green = Color(0.25f, 1.0f, 0.45f)
+                val accent = customAccent ?: green
+                Palette(
+                    theme = theme, isDark = true,
+                    background = Color(0.0f, 0.035f, 0.012f), sidebar = Color(0.0f, 0.05f, 0.018f),
+                    text = green.copy(alpha = 0.92f), secondaryText = green.copy(alpha = 0.6f),
+                    accent = accent, numbers = green.copy(alpha = 0.7f),
+                    list = type(13f, FontFamily.Monospace),
+                    heading = type(23f, FontFamily.Monospace, FontWeight.Bold).glow(accent, 3f), glow = 3f,
+                    buttonFill = accent, buttonText = Color.Black,
+                    bar = SolidColor(Color(0.0f, 0.05f, 0.018f)), barLine = green.copy(alpha = 0.5f),
+                    visualizer = listOf(green), eqPanel = Color(0.0f, 0.05f, 0.018f),
+                )
+            }
+        }
+    }
+}
+
+val LocalPalette = staticCompositionLocalOf<Palette> { error("No palette") }
+val LocalPlayer = staticCompositionLocalOf<Player> { error("No player") }
+val LocalLibrary = staticCompositionLocalOf<Library> { error("No library") }
+val LocalEqualizer = staticCompositionLocalOf<Equalizer> { error("No equalizer") }
+val LocalArtwork = staticCompositionLocalOf<Artwork> { error("No artwork") }
+val LocalUi = staticCompositionLocalOf<UiState> { error("No UI state") }
+
+@Composable
+fun CadenceTheme(ui: UiState, content: @Composable () -> Unit) {
+    val systemDark = isSystemInDarkTheme()
+    val palette = remember(ui.theme, ui.accent, systemDark) { Palette.of(ui.theme, systemDark, ui.accent.color) }
+    val onAccent = if (palette.theme == AppTheme.Normal || palette.isSynthwave) Color.White else Color.Black
+    val base = if (palette.isDark) darkColorScheme() else lightColorScheme()
+    val colors = base.copy(
+        primary = palette.accent,
+        onPrimary = onAccent,
+        background = palette.background,
+        onBackground = palette.text,
+        surface = palette.background,
+        onSurface = palette.text,
+        onSurfaceVariant = palette.secondaryText,
+        surfaceVariant = palette.sidebar,
+        surfaceContainerLow = palette.sidebar,
+        surfaceContainer = palette.sidebar,
+        surfaceContainerHigh = palette.sidebar,
+        surfaceContainerHighest = palette.sidebar,
+        outline = palette.secondaryText,
+        outlineVariant = palette.secondaryText.copy(alpha = 0.3f),
+    )
+    MaterialTheme(colorScheme = colors) {
+        CompositionLocalProvider(
+            LocalPalette provides palette,
+            LocalContentColor provides palette.text,
+            LocalTextStyle provides palette.list.copy(color = palette.text),
+            content = content,
+        )
+    }
+}

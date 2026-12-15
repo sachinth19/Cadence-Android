@@ -1,0 +1,67 @@
+package com.sachinth19.cadence.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import java.io.File
+import java.security.MessageDigest
+
+/** Album art lives in the app's private storage and is cached in memory. */
+class Artwork(context: Context) {
+    private val dir = File(context.filesDir, "artwork").apply { mkdirs() }
+    private val colors = LruCache<String, Int>(200)
+    private val cache = object : LruCache<String, Bitmap>(32 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
+    }
+
+    fun file(key: String) = File(dir, key)
+
+    fun cached(key: String, size: Int): Bitmap? = cache.get("$key@$size")
+
+    /** Decodes the cover at roughly [size] pixels. Call off the main thread. */
+    fun load(key: String, size: Int): Bitmap? {
+        cached(key, size)?.let { return it }
+        val path = file(key).path
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= size) sample *= 2
+        val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return null
+        cache.put("$key@$size", bitmap)
+        return bitmap
+    }
+
+    /** The average colour of a cover as ARGB. Call off the main thread. */
+    fun averageColor(key: String): Int? {
+        colors.get(key)?.let { return it }
+        val bitmap = load(key, 64) ?: return null
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        for (p in pixels) {
+            r += p shr 16 and 0xFF
+            g += p shr 8 and 0xFF
+            b += p and 0xFF
+        }
+        val n = pixels.size
+        val color = (0xFF shl 24) or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt()
+        colors.put(key, color)
+        return color
+    }
+
+    fun store(data: ByteArray, id: String): String? {
+        val key = MessageDigest.getInstance("MD5").digest(id.toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        val file = file(key)
+        if (!file.exists() && runCatching { file.writeBytes(data) }.isFailure) {
+            file.delete()
+            return null
+        }
+        return key
+    }
+}
