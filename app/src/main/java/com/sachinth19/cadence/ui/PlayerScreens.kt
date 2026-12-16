@@ -33,8 +33,12 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Eject
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,16 +55,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -90,17 +97,18 @@ fun MiniPlayer() {
 
 @Composable
 private fun RetroMiniPlayer(open: Modifier, insets: Modifier) {
+    val app = LocalApp.current
     val player = LocalPlayer.current
-    val library = LocalLibrary.current
     val equalizer = LocalEqualizer.current
+    val preview = remember { mutableStateOf<Float?>(null) }
     Row(open.fillMaxWidth().brushedMetal().then(insets).height(84.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(10.dp).fillMaxHeight().walnut())
         LcdGlass(Modifier.weight(1f).padding(horizontal = 10.dp).height(62.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                LcdMarquee(player.current?.let { "${it.title}  —  ${it.artist}".uppercase() } ?: "INSERT CASSETTE")
+                LcdMarquee(player.current?.let { "${it.title}  —  ${it.artist}".uppercase() } ?: "NO RECORD")
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    LcdTime(player.currentTime, 15f)
-                    LedProgress(Modifier.padding(start = 12.dp).weight(1f).height(6.dp))
+                    LcdTime(preview.value?.let { it * player.duration } ?: player.currentTime, 15f)
+                    LedProgress(preview, Modifier.padding(start = 12.dp).weight(1f).height(24.dp))
                 }
             }
         }
@@ -109,7 +117,7 @@ private fun RetroMiniPlayer(open: Modifier, insets: Modifier) {
         RetroIconKey(
             if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             if (player.isPlaying) "Pause" else "Play",
-            { if (player.current == null) player.play(library.defaultOrder) else player.togglePlayPause() },
+            app::toggle,
             Modifier.height(44.dp),
         )
         HSpace(5.dp)
@@ -119,35 +127,31 @@ private fun RetroMiniPlayer(open: Modifier, insets: Modifier) {
     }
 }
 
-/** Song position as a row of LCD segments. */
+/** Song position as a row of LCD segments that grow while a finger drags along them. */
 @Composable
-private fun LedProgress(modifier: Modifier) {
+private fun LedProgress(preview: MutableState<Float?>, modifier: Modifier) {
     val player = LocalPlayer.current
-    Spacer(modifier.drawBehind {
+    Spacer(modifier.seekGestures(preview, tap = false).drawBehind {
         val count = 24
         val gap = 2.dp.toPx()
         val w = (size.width - gap * (count - 1)) / count
-        val lit = (player.progress * count).roundToInt()
+        val h = (if (preview.value != null) 14 else 6).dp.toPx()
+        val lit = ((preview.value ?: player.progress) * count).roundToInt()
         for (i in 0 until count) {
-            drawRect(Retro.lcdGreen.copy(alpha = if (i < lit) 0.9f else 0.1f), Offset(i * (w + gap), 0f), Size(w, size.height))
+            drawRect(Retro.lcdGreen.copy(alpha = if (i < lit) 0.9f else 0.1f), Offset(i * (w + gap), (size.height - h) / 2), Size(w, h))
         }
     })
 }
 
 @Composable
 private fun ModernMiniPlayer(open: Modifier, insets: Modifier) {
+    val app = LocalApp.current
     val player = LocalPlayer.current
-    val library = LocalLibrary.current
     val pal = LocalPalette.current
     Column(open.fillMaxWidth().playerBackground()) {
-        Spacer(
-            Modifier.fillMaxWidth().height(2.dp).drawBehind {
-                drawRect(pal.barLine, size = Size(size.width, 1.dp.toPx()))
-                drawRect(pal.accent, size = Size(size.width * player.progress, size.height))
-            }
-        )
+        SeekLine()
         Row(
-            insets.padding(start = 12.dp, end = 4.dp).height(64.dp),
+            insets.padding(start = 12.dp, end = 4.dp).height(56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Cover(player.current?.artworkKey, Modifier.size(46.dp), corner = if (pal.theme == AppTheme.PitchBlack) 4.dp else 6.dp)
@@ -166,7 +170,7 @@ private fun ModernMiniPlayer(open: Modifier, insets: Modifier) {
             IconKey(
                 if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 if (player.isPlaying) "Pause" else "Play",
-                { if (player.current == null) player.play(library.defaultOrder) else player.togglePlayPause() },
+                app::toggle,
                 tint = if (pal.glow > 0) pal.accent else pal.text, size = 30.dp,
             )
             IconKey(Icons.Filled.SkipNext, "Next", { player.next() }, size = 26.dp)
@@ -178,7 +182,11 @@ private fun ModernMiniPlayer(open: Modifier, insets: Modifier) {
 
 @Composable
 fun NowPlayingScreen(importer: Importer) {
-    if (LocalPalette.current.isRetro) RetroDeck(importer) else ModernPlayer()
+    when {
+        !LocalPalette.current.isRetro -> ModernPlayer()
+        LocalUi.current.retroPlayer == RetroPlayer.Turntable -> TurntableDeck()
+        else -> RetroDeck(importer)
+    }
 }
 
 /** Swallows taps so they don't reach the library underneath. */
@@ -201,7 +209,10 @@ private fun ModernPlayer() {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconKey(Icons.Filled.KeyboardArrowDown, "Close player", { ui.showPlayer = false }, size = 30.dp)
             Spacer(Modifier.weight(1f))
-            if (ui.showVisualizer) MiniVisualizer(Modifier.width(104.dp).height(26.dp))
+            FavouriteKey()
+            IconKey(Icons.Filled.Lyrics, "Lyrics", { ui.sheet = Sheet.Lyrics })
+            IconKey(Icons.Filled.Tune, "Playback options", { ui.sheet = Sheet.Options })
+            IconKey(Icons.Filled.MoreVert, "Song options", { ui.sheet = Sheet.Song })
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (maxWidth > maxHeight) {
@@ -211,7 +222,7 @@ private fun ModernPlayer() {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { ModernControls() }
                 }
             } else {
-                val cover = minOf(maxWidth - 48.dp, maxHeight - 330.dp).coerceAtLeast(120.dp)
+                val cover = minOf(maxWidth - 48.dp, maxHeight - (if (pal.isPaper) 350.dp else 370.dp)).coerceAtLeast(120.dp)
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -226,71 +237,119 @@ private fun ModernPlayer() {
 }
 
 @Composable
-private fun LargeCover(modifier: Modifier) =
-    Cover(LocalPlayer.current.current?.artworkKey, modifier, pixels = 1000, corner = 12.dp)
+private fun LargeCover(modifier: Modifier) {
+    val key = LocalPlayer.current.current?.artworkKey
+    when {
+        LocalPalette.current.isPaper -> PaperCover(key, modifier)
+        LocalPalette.current.isTerminal -> Cover(key, modifier, pixels = 1000, corner = 0.dp)
+        else -> Cover(key, modifier, pixels = 1000, corner = 12.dp)
+    }
+}
+
+/** Heart for the current song. */
+@Composable
+private fun FavouriteKey() {
+    val library = LocalLibrary.current
+    val pal = LocalPalette.current
+    val id = LocalPlayer.current.current?.id
+    val isOn = id != null && library.isFavourite(id)
+    IconKey(
+        if (isOn) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+        if (isOn) "Remove from Favourites" else "Add to Favourites",
+        { id?.let { library.toggleFavourite(setOf(it)) } },
+        tint = if (isOn) pal.accent else pal.text, enabled = id != null,
+    )
+}
 
 @Composable
 private fun ModernControls() {
+    val app = LocalApp.current
     val player = LocalPlayer.current
-    val library = LocalLibrary.current
     val ui = LocalUi.current
     val pal = LocalPalette.current
     val track = player.current
-    var preview by remember { mutableStateOf<Double?>(null) }
-    val shown = preview ?: player.currentTime
+    val preview = remember { mutableStateOf<Float?>(null) }
+    val shown = preview.value?.let { it * player.duration } ?: player.currentTime
 
     Text(
         track?.title ?: "Not Playing", Modifier.fillMaxWidth(),
-        style = pal.heading.copy(fontSize = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = pal.heading.copy(fontSize = if (pal.isPaper) 36.sp else 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
+    if (pal.isPaper) Spacer(Modifier.fillMaxWidth().height(12.dp).wavyUnderline(pal.accent))
     Text(
         track?.let { "${it.artist} — ${it.album}" } ?: " ", Modifier.fillMaxWidth().padding(top = 2.dp),
         style = pal.list, color = pal.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis,
     )
     Spacer(Modifier.height(10.dp))
-    Scrubber { preview = it }
+    SongWave(preview)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(formatTime(shown), style = pal.caption, color = pal.secondaryText)
-        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { StatusBadges() }
+        Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { StatusBadges() }
         Text("-" + formatTime(max(player.duration - shown, 0.0)), style = pal.caption, color = pal.secondaryText)
     }
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconKey(Icons.Filled.Replay10, "Back 10 seconds", { player.skip(-10.0) }, size = 28.dp)
-        IconKey(Icons.Filled.SkipPrevious, "Previous", { player.previous() }, size = 38.dp)
-        IconKey(
-            if (player.isPlaying) Icons.Filled.PauseCircle else Icons.Filled.PlayCircle,
-            if (player.isPlaying) "Pause" else "Play",
-            { if (player.current == null) player.play(library.defaultOrder) else player.togglePlayPause() },
-            tint = if (pal.glow > 0) pal.accent else pal.text, size = 72.dp,
-        )
-        IconKey(Icons.Filled.SkipNext, "Next", { player.next() }, size = 38.dp)
-        IconKey(Icons.Filled.Forward10, "Forward 10 seconds", { player.skip(10.0) }, size = 28.dp)
+    if (pal.isPaper) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SketchButton(Icons.Filled.SkipPrevious, "Previous", 60.dp, { player.previous() })
+            SketchButton(
+                if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (player.isPlaying) "Pause" else "Play", 84.dp, app::toggle, pal.accent,
+            )
+            SketchButton(Icons.Filled.SkipNext, "Next", 60.dp, { player.next() })
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconKey(Icons.Filled.Replay10, "Back 10 seconds", { player.skip(-10.0) }, size = 28.dp)
+            IconKey(Icons.Filled.SkipPrevious, "Previous", { player.previous() }, size = 38.dp)
+            IconKey(
+                if (player.isPlaying) Icons.Filled.PauseCircle else Icons.Filled.PlayCircle,
+                if (player.isPlaying) "Pause" else "Play", app::toggle,
+                tint = if (pal.glow > 0) pal.accent else pal.text, size = 72.dp,
+            )
+            IconKey(Icons.Filled.SkipNext, "Next", { player.next() }, size = 38.dp)
+            IconKey(Icons.Filled.Forward10, "Forward 10 seconds", { player.skip(10.0) }, size = 28.dp)
+        }
+        val volume = rememberSystemVolume()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.VolumeUp, null, Modifier.size(20.dp), tint = pal.secondaryText)
+            HSpace(10.dp)
+            Fader(volume.value, volume::change, "Volume", Modifier.weight(1f))
+        }
     }
-    val volume = rememberSystemVolume()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.AutoMirrored.Filled.VolumeUp, null, Modifier.size(20.dp), tint = pal.secondaryText)
-        HSpace(10.dp)
-        Fader(volume.value, volume::change, "Volume", Modifier.weight(1f))
-    }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconKey(Icons.Filled.Shuffle, if (player.shuffle) "Shuffle on" else "Shuffle off", { player.toggleShuffle() }, tint = if (player.shuffle) pal.accent else pal.secondaryText)
-        IconKey(
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp)) {
+        PlayerTab(Icons.Filled.Shuffle, "Shuffle", player.shuffle) { player.toggleShuffle() }
+        PlayerTab(
             if (player.repeatMode == RepeatMode.One) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-            "Repeat ${player.repeatMode.name.lowercase()}", { player.cycleRepeat() },
-            tint = if (player.repeatMode == RepeatMode.Off) pal.secondaryText else pal.accent,
-        )
-        EqSwitch()
-        IconKey(Icons.Filled.Equalizer, "Open equalizer", { ui.showEqualizer = true }, tint = pal.secondaryText)
-        IconKey(Icons.Filled.Tune, "Playback options", { ui.sheet = Sheet.Options }, tint = pal.secondaryText)
-        IconKey(Icons.AutoMirrored.Filled.QueueMusic, "Up Next", { ui.sheet = Sheet.Queue }, tint = pal.secondaryText)
+            if (player.repeatMode == RepeatMode.One) "Repeat 1" else "Repeat", player.repeatMode != RepeatMode.Off,
+        ) { player.cycleRepeat() }
+        PlayerTab(Icons.Filled.Equalizer, "EQ", LocalEqualizer.current.isEnabled && !player.bitPerfect) { ui.showEqualizer = true }
+        PlayerTab(Icons.AutoMirrored.Filled.QueueMusic, "Up Next", false) { ui.sheet = Sheet.Queue }
+    }
+}
+
+/** Icon with a label; in the accent colour while it is on. */
+@Composable
+private fun RowScope.PlayerTab(icon: ImageVector, text: String, isOn: Boolean, onClick: () -> Unit) {
+    val pal = LocalPalette.current
+    val color = if (isOn) pal.accent else pal.secondaryText
+    Column(
+        Modifier
+            .weight(1f)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (isOn) contentDescription = "$text, on" }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = color)
+        Text(text, style = pal.caption, color = color, maxLines = 1)
     }
 }
 
@@ -298,6 +357,7 @@ private fun ModernControls() {
 
 @Composable
 private fun RetroDeck(importer: Importer) {
+    val preview = remember { mutableStateOf<Float?>(null) }
     Row(Modifier.fillMaxSize().brushedMetal().blockTouches()) {
         Spacer(Modifier.width(14.dp).fillMaxHeight().walnut())
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -316,7 +376,7 @@ private fun RetroDeck(importer: Importer) {
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             LcdPanel()
-                            Scrubber()
+                            Scrubber(preview)
                             VuAndVolume(90.dp)
                         }
                     }
@@ -324,11 +384,11 @@ private fun RetroDeck(importer: Importer) {
                 maxHeight < 680.dp -> Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).then(pad),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) { DeckPortrait(importer, Modifier.height(150.dp)) }
+                ) { DeckPortrait(importer, preview, Modifier.height(150.dp)) }
                 else -> Column(
                     Modifier.fillMaxSize().then(pad),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) { DeckPortrait(importer, Modifier.weight(1f)) }
+                ) { DeckPortrait(importer, preview, Modifier.weight(1f)) }
             }
         }
         Spacer(Modifier.width(14.dp).fillMaxHeight().walnut())
@@ -336,11 +396,11 @@ private fun RetroDeck(importer: Importer) {
 }
 
 @Composable
-private fun ColumnScope.DeckPortrait(importer: Importer, cassette: Modifier) {
+private fun ColumnScope.DeckPortrait(importer: Importer, preview: MutableState<Float?>, cassette: Modifier) {
     DeckHeader()
     DeckCassette(cassette)
     LcdPanel()
-    Scrubber()
+    Scrubber(preview)
     VuAndVolume(104.dp)
     TransportKeys(importer)
     DeckKeys()
@@ -353,8 +413,9 @@ private fun DeckHeader() {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         RetroIconKey(Icons.Filled.KeyboardArrowDown, "Close player", { ui.showPlayer = false })
         Text("CADENCE", Modifier.weight(1f), style = Retro.engraved(17f))
+        RetroIconKey(Icons.Filled.Lyrics, "Lyrics", { ui.sheet = Sheet.Lyrics })
+        RetroIconKey(Icons.Filled.MoreVert, "Song options", { ui.sheet = Sheet.Song })
         RetroIconKey(Icons.Filled.Tune, "Playback options", { ui.sheet = Sheet.Options })
-        if (ui.showVisualizer) MiniVisualizer(Modifier.width(84.dp).height(30.dp))
     }
 }
 
@@ -364,8 +425,9 @@ private fun DeckCassette(modifier: Modifier) {
     Cassette(track?.title ?: "Cadence Mix", track?.artist ?: "Side A", modifier.fillMaxWidth())
 }
 
+/** The green display. [seconds] replaces the time while the song is being dragged. */
 @Composable
-private fun LcdPanel() {
+fun LcdPanel(timeSize: Float = 28f, titleSize: Float = 14f, spectrum: Dp = 34.dp, seconds: Double? = null) {
     val player = LocalPlayer.current
     val track = player.current
     LcdGlass(Modifier.fillMaxWidth()) {
@@ -380,7 +442,7 @@ private fun LcdPanel() {
                     null, Modifier.size(16.dp), tint = Retro.lcdGreen,
                 )
                 HSpace(8.dp)
-                LcdTime(player.currentTime, 28f)
+                LcdTime(seconds ?: player.currentTime, timeSize)
                 Spacer(Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     LcdText(if (track == null) "TRK --/--" else "TRK %02d/%02d".format(player.currentIndex + 1, player.queue.size))
@@ -394,13 +456,15 @@ private fun LcdPanel() {
             }
             LcdMarquee(
                 track?.let { "${it.artist}  —  ${it.title}  ·  ${it.album}".uppercase() }
-                    ?: "INSERT CASSETTE  ·  TAP A SONG TO PLAY"
+                    ?: "CADENCE  ·  TAP A SONG TO PLAY",
+                size = titleSize,
             )
-            LedSpectrum(Modifier.fillMaxWidth().height(34.dp))
+            LedSpectrum(Modifier.fillMaxWidth().height(spectrum))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                LcdText(player.formatInfo.ifEmpty { "NO DISC" })
+                LcdText(player.formatInfo.ifEmpty { if (track == null) "NO RECORD" else track.format })
+                player.quality?.let { LcdText(it.title.uppercase()) }
                 if (player.rate != 1f) LcdText(speedLabel(player.rate))
-                LcdText("-" + formatTime(max(player.duration - player.currentTime, 0.0)))
+                LcdText("-" + formatTime(max(player.duration - (seconds ?: player.currentTime), 0.0)))
             }
         }
     }
@@ -408,11 +472,11 @@ private fun LcdPanel() {
 
 @Composable
 private fun LcdText(text: String) =
-    Text(text, style = Retro.lcd(10f).glow(Retro.lcdGreen.copy(alpha = 0.85f), 2f), maxLines = 1)
+    Text(text, style = Retro.lcd(12f).glow(Retro.lcdGreen.copy(alpha = 0.85f), 2f), maxLines = 1)
 
 @Composable
 private fun Indicator(text: String, on: Boolean) {
-    val style = Retro.lcd(9f)
+    val style = Retro.lcd(11f)
     Text(
         text,
         style = if (on) style.glow(Retro.lcdGreen, 2f) else style.copy(color = Retro.lcdGreen.copy(alpha = 0.12f)),

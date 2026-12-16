@@ -14,15 +14,16 @@
 
 ## Features
 
-- Local library: FLAC, WAV, MP3, AAC, Ogg Vorbis, Opus
-- Folders, playlists, Up Next, duplicate finder
-- Recently, Most and Least Played
-- Automatic folder rescanning
-- 10-band, 32-band and parametric equalizer, bass boost, limiter, balance
-- Playback speed, sleep timer, A-B repeat, bookmarks, 10-second skip
-- Live spectrum visualizer
-- Themes: Pitch Black (default), Retro Deck, Normal, Synthwave, Terminal; custom accent colours
-- Mini player, notification, lock screen and headset controls
+- Local library: FLAC, WAV, AIFF, MP3, AAC, Ogg Vorbis, Opus
+- 24-bit playback, bit-perfect mode, crossfade, even volume
+- 10-band, 32-band and parametric equalizer, saved presets, AutoEq headphone corrections
+- Artists, albums, folders, playlists, smart playlists, favourites, duplicate finder
+- Lyrics, sleep timer, A-B repeat, bookmarks, playback speed
+- Live song wave that is also the seek bar
+- Themes: Pitch Black (default), Retro, Normal, Synthwave, Terminal, Paper; custom accent colours
+- Year in Music, ringtone maker, share pictures
+- Widget, Android Auto, notification, lock screen and headset controls
+- Backup and restore, updates from within the app
 
 ## Install
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -27,6 +28,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sachinth19.cadence.CadenceApp
+import com.sachinth19.cadence.R
 import com.sachinth19.cadence.audio.Equalizer
 import com.sachinth19.cadence.audio.Player
 import com.sachinth19.cadence.data.Artwork
@@ -35,10 +38,11 @@ import kotlin.math.roundToInt
 
 enum class AppTheme(val title: String) {
     PitchBlack("Pitch Black"),
-    Retro("Retro Deck"),
+    Retro("Retro"),
     Normal("Normal"),
     Synthwave("Synthwave"),
     Terminal("Terminal"),
+    Paper("Paper"),
 }
 
 /** User-chosen accent colour; [Theme] keeps each theme's own. */
@@ -55,7 +59,11 @@ enum class AccentChoice(val title: String, val color: Color?) {
     Graphite("Graphite", Color(0xFF999999)),
 }
 
-/** Colours and type of the Retro Deck. */
+/** Fonts that come with the app, so they look the same whatever the phone's own font is. */
+val monoFont = FontFamily(Font(R.font.share_tech_mono))
+val handFont = FontFamily(Font(R.font.patrick_hand))
+
+/** Colours and type of the Retro theme. */
 object Retro {
     val amber = Color(1.0f, 0.70f, 0.18f)
     val lcdGreen = Color(0.55f, 1.0f, 0.62f)
@@ -68,14 +76,13 @@ object Retro {
     val ink = Color(0.12f, 0.15f, 0.45f)
 
     private val condensed = FontFamily(Font(DeviceFontFamilyName("sans-serif-condensed"), FontWeight.Black))
-    private val casual = FontFamily(Font(DeviceFontFamilyName("casual"), FontWeight.Normal))
 
     fun lcd(size: Float) =
-        TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+        TextStyle(fontSize = size.sp, fontFamily = monoFont)
 
     fun display(size: Float) = TextStyle(fontSize = size.sp, fontWeight = FontWeight.Black, fontFamily = condensed)
 
-    fun handwriting(size: Float) = TextStyle(fontSize = size.sp, fontFamily = casual)
+    fun handwriting(size: Float) = TextStyle(fontSize = size.sp, fontFamily = handFont)
 
     /** Text stamped into a metal faceplate. */
     fun engraved(size: Float = 8.5f) = TextStyle(
@@ -114,12 +121,13 @@ class Palette(
     val visualizer: List<Color>,
     val eqPanel: Color,
 ) {
+    val isPaper get() = theme == AppTheme.Paper
     val isRetro get() = theme == AppTheme.Retro
     val isTerminal get() = theme == AppTheme.Terminal
     val isSynthwave get() = theme == AppTheme.Synthwave
 
     /** Small labels: monospaced where the theme is. */
-    val caption = list.copy(fontSize = 11.sp)
+    val caption = list.copy(fontSize = if (theme == AppTheme.Paper) 14.sp else if (list.fontFamily == monoFont) 12.sp else 11.sp)
 
     val buttonShape: Shape
         get() = when (theme) {
@@ -157,7 +165,7 @@ class Palette(
                     background = Retro.screen, sidebar = Retro.sidebar,
                     text = Retro.cream, secondaryText = Retro.cream.copy(alpha = 0.6f),
                     accent = accent, numbers = Retro.lcdGreen.copy(alpha = 0.8f),
-                    list = type(13f, FontFamily.Monospace),
+                    list = type(15f, monoFont),
                     heading = Retro.display(26f).glow(accent, 4f), glow = 3f,
                     buttonFill = gray(0.85f), buttonText = Color.Black,
                     bar = SolidColor(Retro.screen), barLine = Color.Black,
@@ -219,23 +227,52 @@ class Palette(
                     background = Color(0.0f, 0.035f, 0.012f), sidebar = Color(0.0f, 0.05f, 0.018f),
                     text = green.copy(alpha = 0.92f), secondaryText = green.copy(alpha = 0.6f),
                     accent = accent, numbers = green.copy(alpha = 0.7f),
-                    list = type(13f, FontFamily.Monospace),
-                    heading = type(23f, FontFamily.Monospace, FontWeight.Bold).glow(accent, 3f), glow = 3f,
+                    list = type(15f, monoFont),
+                    heading = type(25f, monoFont).glow(accent, 3f), glow = 3f,
                     buttonFill = accent, buttonText = Color.Black,
                     bar = SolidColor(Color(0.0f, 0.05f, 0.018f)), barLine = green.copy(alpha = 0.5f),
                     visualizer = listOf(green), eqPanel = Color(0.0f, 0.05f, 0.018f),
+                )
+            }
+            AppTheme.Paper -> {
+                val chalk = Color(0xFFEBE6D8)
+                val accent = customAccent ?: Color(0xFFFF7D63)
+                Palette(
+                    theme = theme, isDark = true,
+                    background = Color(0xFF1C1E22), sidebar = Color(0xFF23262B),
+                    text = chalk, secondaryText = Color(0xFFA9A597),
+                    accent = accent, numbers = Color(0xFFF6C667),
+                    list = type(18f, handFont),
+                    heading = type(32f, handFont).copy(color = chalk), glow = 0f,
+                    buttonFill = chalk, buttonText = Color(0xFF1C1E22),
+                    bar = SolidColor(Color(0xFF1C1E22)), barLine = chalk.copy(alpha = 0.5f),
+                    visualizer = listOf(accent), eqPanel = Color(0xFF23262B),
                 )
             }
         }
     }
 }
 
+val LocalApp = staticCompositionLocalOf<CadenceApp> { error("No app") }
 val LocalPalette = staticCompositionLocalOf<Palette> { error("No palette") }
 val LocalPlayer = staticCompositionLocalOf<Player> { error("No player") }
 val LocalLibrary = staticCompositionLocalOf<Library> { error("No library") }
 val LocalEqualizer = staticCompositionLocalOf<Equalizer> { error("No equalizer") }
 val LocalArtwork = staticCompositionLocalOf<Artwork> { error("No artwork") }
 val LocalUi = staticCompositionLocalOf<UiState> { error("No UI state") }
+
+/** Dialog titles, text and buttons in the theme's own font. */
+private fun typography(family: FontFamily?): Typography {
+    val base = Typography()
+    if (family == null || family == FontFamily.Default) return base
+    return base.copy(
+        headlineSmall = base.headlineSmall.copy(fontFamily = family),
+        bodyLarge = base.bodyLarge.copy(fontFamily = family),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family, fontSize = 16.sp),
+        bodySmall = base.bodySmall.copy(fontFamily = family),
+        labelLarge = base.labelLarge.copy(fontFamily = family, fontSize = 16.sp),
+    )
+}
 
 @Composable
 fun CadenceTheme(ui: UiState, content: @Composable () -> Unit) {
@@ -259,7 +296,7 @@ fun CadenceTheme(ui: UiState, content: @Composable () -> Unit) {
         outline = palette.secondaryText,
         outlineVariant = palette.secondaryText.copy(alpha = 0.3f),
     )
-    MaterialTheme(colorScheme = colors) {
+    MaterialTheme(colorScheme = colors, typography = typography(palette.list.fontFamily)) {
         CompositionLocalProvider(
             LocalPalette provides palette,
             LocalContentColor provides palette.text,

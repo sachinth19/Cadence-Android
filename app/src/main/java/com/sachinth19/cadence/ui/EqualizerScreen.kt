@@ -1,11 +1,16 @@
 package com.sachinth19.cadence.ui
 
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,12 +30,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -43,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -102,6 +112,7 @@ fun EqualizerScreen() {
         }
 
         Segmented(EqMode.entries, eq.mode, { it.title }) { eq.changeMode(it) }
+        SavedPresets(eq)
 
         Column(
             Modifier
@@ -115,13 +126,29 @@ fun EqualizerScreen() {
             if (eq.mode == EqMode.Parametric) ParametricPanel(eq) else GraphicPanel(eq)
         }
 
+        if (LocalPlayer.current.bitPerfect) {
+            Text(
+                "Bit-perfect playback is on, so the equalizer is skipped. You can turn it off in Settings.",
+                style = pal.caption, color = if (pal.isRetro) Retro.red else pal.accent,
+            )
+        }
         LabelledFader(
             "Bass Boost", number("+%.1f dB", eq.bassBoost), eq.bassBoost / Equalizer.MAX_GAIN, eq.isEnabled,
         ) { eq.changeBassBoost((it * Equalizer.MAX_GAIN * 2).roundToInt() / 2f) }
+        LabelledFader(
+            "Treble", number("%+.1f dB", eq.treble), gainFraction(eq.treble), eq.isEnabled, origin = 0.5f,
+        ) { eq.changeTreble(gainAt(it)) }
         if (eq.mode == EqMode.Parametric) {
             LabelledFader(
-                "Preamp", number("%+.1f dB", eq.preamp), gainFraction(eq.preamp), eq.isEnabled, origin = 0.5f,
+                "Preamp", number("%+.1f dB", eq.effectivePreamp), gainFraction(eq.effectivePreamp), eq.isEnabled && !eq.autoPreamp, origin = 0.5f,
             ) { eq.changePreamp(gainAt(it)) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeyButton("Auto Preamp: " + if (eq.autoPreamp) "On" else "Off", { eq.changeAutoPreamp(!eq.autoPreamp) })
+            Text(
+                "Makes room for boosted bands, so they never distort.", Modifier.weight(1f),
+                style = pal.caption, color = if (pal.isRetro) Color.Black.copy(alpha = 0.65f) else pal.secondaryText,
+            )
         }
         Text(
             "If loud songs distort, lower the preamp or turn on the limiter.",
@@ -130,7 +157,7 @@ fun EqualizerScreen() {
     }
 }
 
-private fun gainFraction(gain: Float) = (gain + Equalizer.MAX_GAIN) / (2 * Equalizer.MAX_GAIN)
+private fun gainFraction(gain: Float) = ((gain + Equalizer.MAX_GAIN) / (2 * Equalizer.MAX_GAIN)).coerceIn(0f, 1f)
 
 /** Half-decibel steps. */
 private fun gainAt(fraction: Float) = ((fraction * 2 - 1) * Equalizer.MAX_GAIN * 2).roundToInt() / 2f
@@ -157,6 +184,43 @@ private fun LabelledFader(
     }
 }
 
+// Saved presets
+
+/** The user's own presets. Tap one to use it; the pencil changes the one in use. */
+@Composable
+private fun SavedPresets(eq: Equalizer) {
+    val context = LocalContext.current
+    var naming by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    val correction = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+        }.getOrNull().orEmpty()
+        val name = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()?.substringBeforeLast('.')?.removeSuffix("ParametricEQ")?.trim().orEmpty()
+        if (!eq.importCorrection(name.ifEmpty { "Headphones" }, text)) {
+            Toast.makeText(context, "That isn't an AutoEq ParametricEQ file.", Toast.LENGTH_LONG).show()
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (preset in eq.saved) Chip(preset.name, eq.presetName == preset.name) { eq.apply(preset) }
+        KeyButton("Save", { naming = true }, icon = Icons.Filled.Add)
+        if (eq.saved.any { it.name == eq.presetName }) {
+            KeyButton("Edit", { editing = eq.presetName }, icon = Icons.Filled.Edit)
+        }
+        KeyButton("Headphones", { correction.launch(arrayOf("text/*", "application/octet-stream")) }, icon = Icons.Filled.Headphones)
+    }
+    if (naming) {
+        NameDialog("Save Preset", "", "Save", { naming = false }) { eq.savePreset(it) }
+    }
+    editing?.let { name ->
+        NameDialog("Rename Preset", name, "Rename", { editing = null }, onDelete = { eq.deletePreset(name) }) { eq.renamePreset(name, it) }
+    }
+}
+
 // Graphic
 
 @Composable
@@ -169,7 +233,7 @@ private fun GraphicPanel(eq: Equalizer) {
     }
     val wide = eq.mode == EqMode.Graphic32
     Row(Modifier.fillMaxWidth()) {
-        BandFader(pal.label("Pre"), "Preamp", eq.preamp, eq.isEnabled, Modifier.width(34.dp)) { eq.changePreamp(it) }
+        BandFader(pal.label("Pre"), "Preamp", eq.effectivePreamp, eq.isEnabled && !eq.autoPreamp, Modifier.width(34.dp)) { eq.changePreamp(it) }
         Spacer(
             Modifier.padding(horizontal = 4.dp, vertical = 18.dp).width(1.dp).height(faderHeight)
                 .background(pal.secondaryText.copy(alpha = 0.3f))

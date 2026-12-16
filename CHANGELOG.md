@@ -3,6 +3,32 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-16
+
+### Added
+- Turntable player for the Retro theme, and a Paper theme. The cassette deck is still available in Settings.
+- The song's own wave, which moves with the music and works as the seek bar.
+- Progress line on the mini player that can be dragged.
+- Settings page, with updates from GitHub Releases.
+- The queue and position are restored when the app is reopened.
+- 24-bit playback, bit-perfect mode, AIFF files and Lossless and Hi-Res labels.
+- Crossfade and even volume.
+- Saved equalizer presets, AutoEq headphone corrections, treble control, automatic preamp and six more presets.
+- Artists, Favourites, smart playlists, Year in Music, editable song details, backup and restore.
+- Swipe a song to play it next or add it to the queue.
+- Lyrics from .lrc files and song tags.
+- Home screen widget and Android Auto.
+- Ringtone maker and share pictures.
+
+### Changed
+- Options only holds what is used while listening; the rest moved to Settings.
+- The parametric equalizer has up to 20 bands.
+- Fonts are included, so every theme looks the same on any phone.
+
+### Fixed
+- VU label covering the meter's scale.
+- Scanlines drawn over album covers in the Terminal theme.
+
 ## [0.1.0] - 2026-12-15
 
 First release.

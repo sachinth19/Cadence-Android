@@ -54,6 +54,13 @@ class Artwork(context: Context) {
         return color
     }
 
+    /** Saves a picture the user chose as a new cover. Returns null if it isn't an image. */
+    fun storeChosen(data: ByteArray, id: String): String? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        return if (bounds.outWidth > 0) store(data, "$id|${System.currentTimeMillis()}") else null
+    }
+
     fun store(data: ByteArray, id: String): String? {
         val key = MessageDigest.getInstance("MD5").digest(id.toByteArray())
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }

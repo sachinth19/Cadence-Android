@@ -148,6 +148,17 @@ fun Modifier.scanlines(alpha: Float) = drawWithContent {
     }
 }
 
+/** The same lines behind the content, so covers and text stay clean. */
+fun Modifier.scanlinesBehind(alpha: Float) = drawBehind {
+    val step = 2.5.dp.toPx()
+    val line = 1.dp.toPx()
+    var y = 0f
+    while (y < size.height) {
+        drawRect(Color.Black.copy(alpha = alpha), Offset(0f, y), Size(size.width, line))
+        y += step
+    }
+}
+
 /** Dark green LCD glass with scanlines, reflection and a bevelled bezel. */
 @Composable
 fun LcdGlass(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
@@ -274,7 +285,7 @@ fun VuMeter(channel: Int, modifier: Modifier = Modifier) {
                     for ((db, label) in vuLabels) {
                         centeredText(measurer, label, TextStyle(fontSize = 7.sp, fontWeight = FontWeight.SemiBold, color = if (db > 0) Retro.red else ink), point(angle(db), radius * 0.98f))
                     }
-                    centeredText(measurer, "VU", TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = ink), Offset(size.width / 2, size.height * 0.62f))
+                    centeredText(measurer, "VU", TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = ink), Offset(size.width / 2, size.height * 0.74f))
                     centeredText(measurer, if (channel == 0) "L" else "R", TextStyle(fontSize = 8.sp, fontWeight = FontWeight.Black, color = ink), Offset(10.dp.toPx(), size.height - 9.dp.toPx()))
                 }
             }

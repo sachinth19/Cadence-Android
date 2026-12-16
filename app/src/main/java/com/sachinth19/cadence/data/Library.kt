@@ -27,11 +27,16 @@ import kotlin.math.abs
 
 /** The music library: tracks, playlists, folders and bookmarks, saved as JSON. Use from the main thread. */
 class Library(private val context: Context, artwork: Artwork, private val scope: CoroutineScope) {
+    /** Called once the saved library has been read. */
+    var onLoaded: () -> Unit = {}
+
     var tracks by mutableStateOf(emptyList<Track>())
         private set
     var playlists by mutableStateOf(emptyList<Playlist>())
         private set
     var folders by mutableStateOf(emptyList<MusicFolder>())
+        private set
+    var smartPlaylists by mutableStateOf(emptyList<SmartPlaylist>())
         private set
     var bookmarks by mutableStateOf(emptyList<Bookmark>())
         private set
@@ -41,6 +46,11 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
         private set
 
     private val scanner = MusicScanner(context, artwork)
+    private val history = History(context)
+    val lyrics = LyricsStore(context, scanner)
+
+    /** Songs in a restored backup whose files haven't been found yet, by path. */
+    private var awaited = emptyMap<String, Track>()
     private val file = AtomicFile(File(context.filesDir, "library.json"))
     private val scanLock = Mutex()
     private val writeLock = Mutex()
@@ -57,6 +67,10 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
             }
             .sortedWith { a, b -> naturalCompare(a.name, b.name) }
     }
+
+    val artists by derivedStateOf { groupArtists(defaultOrder) }
+
+    val favourites by derivedStateOf { defaultOrder.filter { it.favourite } }
 
     val defaultOrder by derivedStateOf { tracks.sortedWith(SortField.Artist.comparator) }
 
@@ -81,6 +95,7 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
         scope.launch {
             load()
             isLoaded = true
+            onLoaded()
             rescanAll()
         }
         // Android reports new and deleted audio files here, whichever app changed them.
@@ -93,6 +108,8 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
     }
 
     fun playlist(id: String) = playlists.firstOrNull { it.id == id }
+
+    fun smartPlaylist(id: String) = smartPlaylists.firstOrNull { it.id == id }
 
     fun folder(id: String) = folders.firstOrNull { it.id == id }
 
@@ -154,7 +171,9 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
             new.chunked(IMPORT_BATCH).forEachIndexed { i, batch ->
                 importStatus = "Importing ${i * IMPORT_BATCH + 1} of ${new.size}…"
                 val read = withContext(Dispatchers.IO) { batch.mapNotNull(scanner::read) }
-                tracks = tracks + read.map { it.copy(dateAdded = now) }
+                tracks = tracks + read.map { track ->
+                    awaited[track.path]?.let { withBackup(track, it) } ?: track.copy(dateAdded = now)
+                }
             }
         } finally {
             importStatus = null
@@ -199,6 +218,39 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
     fun markPlayed(id: String) {
         tracks = tracks.map {
             if (it.id == id) it.copy(playCount = it.playCount + 1, lastPlayed = System.currentTimeMillis()) else it
+        }
+        save()
+        scope.launch(Dispatchers.IO) { history.add(listOf(Play(id, System.currentTimeMillis()))) }
+    }
+
+    suspend fun yearInMusic(year: Int): YearInMusic {
+        val tracks = tracks
+        return withContext(Dispatchers.IO) { YearInMusic.of(year, history.read(), tracks) }
+    }
+
+    // Song details
+
+    fun track(id: String): Track? = tracksById[id]
+
+    fun isFavourite(id: String) = tracksById[id]?.favourite == true
+
+    fun toggleFavourite(ids: Set<String>) {
+        val on = tracks.any { it.id in ids && !it.favourite }
+        tracks = tracks.map { if (it.id in ids) it.copy(favourite = on) else it }
+        save()
+    }
+
+    /** Changes what Cadence shows for a song. The music file itself isn't touched. */
+    fun editTrack(edited: Track) {
+        tracks = tracks.map {
+            if (it.id == edited.id) {
+                it.copy(
+                    title = edited.title, artist = edited.artist, album = edited.album,
+                    trackNumber = edited.trackNumber, artworkKey = edited.artworkKey,
+                )
+            } else {
+                it
+            }
         }
         save()
     }
@@ -251,6 +303,70 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
     fun removeFromPlaylist(id: String, trackIds: Set<String>) =
         edit(id) { p -> p.copy(trackIds = p.trackIds.filter { it !in trackIds }) }
 
+    // Smart playlists
+
+    /** Adds a smart playlist, or replaces the one with the same id. */
+    fun saveSmartPlaylist(playlist: SmartPlaylist) {
+        smartPlaylists = if (smartPlaylists.any { it.id == playlist.id }) {
+            smartPlaylists.map { if (it.id == playlist.id) playlist else it }
+        } else {
+            smartPlaylists + playlist
+        }
+        save()
+    }
+
+    fun deleteSmartPlaylist(id: String) {
+        smartPlaylists = smartPlaylists.filter { it.id != id }
+        save()
+    }
+
+    // Backup
+
+    /** The library as JSON, without the music and covers. */
+    suspend fun export(): JSONObject {
+        val json = toJson()
+        val plays = withContext(Dispatchers.IO) { history.read() }
+        return json.put("history", array(plays) { JSONObject().put("id", it.trackId).put("time", it.time) })
+    }
+
+    /**
+     * Brings back a backup. Songs are matched by file path; those not found yet are remembered and
+     * matched when their folder is added. Throws if the file isn't a backup.
+     */
+    suspend fun restore(json: JSONObject) = scanLock.withLock {
+        require(json.has("tracks") && json.has("playlists")) { "Not a Cadence backup" }
+        val saved = json.list("tracks", ::trackFromJson)
+        val byPath = saved.associateBy { it.path }
+        val ids = HashMap<String, String>()
+        tracks = tracks.map { track ->
+            val backup = byPath[track.path] ?: return@map track
+            ids[backup.id] = track.id
+            withBackup(track, backup).copy(id = track.id)
+        }
+        fun id(old: String) = ids[old] ?: old
+        val known = tracks.mapTo(HashSet()) { it.path }
+        awaited = saved.filter { it.path !in known }.associateBy { it.path }
+
+        val restored = json.list("playlists", ::playlistFromJson).map { p -> p.copy(trackIds = p.trackIds.map(::id)) }
+        playlists = playlists.filter { p -> restored.none { it.id == p.id || it.name == p.name } } + restored
+        val smart = json.list("smartPlaylists", SmartPlaylist.Companion::fromJson)
+        smartPlaylists = smartPlaylists.filter { p -> smart.none { it.id == p.id || it.name == p.name } } + smart
+        val marks = json.list("bookmarks", ::bookmarkFromJson).map { it.copy(trackId = id(it.trackId)) }
+        bookmarks = bookmarks.filter { b -> marks.none { it.id == b.id } } + marks
+        val plays = json.list("history") { Play(id(it.getString("id")), it.getLong("time")) }
+        withContext(Dispatchers.IO) { history.replace((history.read() + plays).distinct().sortedBy { it.time }) }
+        save()
+    }
+
+    private fun withBackup(track: Track, backup: Track) = track.copy(
+        id = backup.id,
+        title = backup.title, artist = backup.artist, album = backup.album, trackNumber = backup.trackNumber,
+        playCount = maxOf(track.playCount, backup.playCount),
+        lastPlayed = maxOf(track.lastPlayed, backup.lastPlayed),
+        dateAdded = backup.dateAdded,
+        favourite = track.favourite || backup.favourite,
+    )
+
     // Persistence
 
     /** Writes half a second after the last change, so bursts of edits become one write. */
@@ -269,23 +385,35 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
         scope.launch { write() }
     }
 
-    private suspend fun write() = writeLock.withLock {
+    /** Built away from the main thread from a consistent snapshot. */
+    private suspend fun toJson(): JSONObject {
         val tracks = tracks
         val playlists = playlists
+        val smartPlaylists = smartPlaylists
         val folders = folders
         val bookmarks = bookmarks
-        withContext(Dispatchers.IO) {
-            val json = JSONObject()
-                .put("tracks", array(tracks) { trackToJson(it) })
+        val awaited = awaited
+        return withContext(Dispatchers.Default) {
+            JSONObject()
+                .put("version", 2)
+                .put("tracks", array(tracks, ::trackToJson))
                 .put("playlists", array(playlists) {
                     JSONObject().put("id", it.id).put("name", it.name).put("trackIds", JSONArray(it.trackIds))
                 })
+                .put("smartPlaylists", array(smartPlaylists) { it.toJson() })
                 .put("folders", array(folders) {
                     JSONObject().put("id", it.id).put("uri", it.uri).put("path", it.path).put("name", it.name)
                 })
                 .put("bookmarks", array(bookmarks) {
                     JSONObject().put("id", it.id).put("trackId", it.trackId).put("time", it.time)
                 })
+                .put("awaited", array(awaited.values.toList(), ::trackToJson))
+        }
+    }
+
+    private suspend fun write() = writeLock.withLock {
+        val json = toJson()
+        withContext(Dispatchers.IO) {
             runCatching {
                 val stream = file.startWrite()
                 try {
@@ -302,17 +430,35 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
     private suspend fun load() {
         val json = withContext(Dispatchers.IO) {
             runCatching { JSONObject(String(file.readFully())) }.getOrNull()
-        } ?: return
-        tracks = json.list("tracks", ::trackFromJson)
-        playlists = json.list("playlists") { o ->
-            val ids = o.getJSONArray("trackIds")
-            Playlist(o.getString("id"), o.getString("name"), List(ids.length()) { ids.getString(it) })
         }
+        if (json == null) {
+            smartPlaylists = SmartPlaylist.defaults()
+            return
+        }
+        tracks = json.list("tracks", ::trackFromJson)
+        playlists = json.list("playlists", ::playlistFromJson)
+        smartPlaylists =
+            if (json.has("smartPlaylists")) json.list("smartPlaylists", SmartPlaylist.Companion::fromJson) else SmartPlaylist.defaults()
         folders = json.list("folders") {
             MusicFolder(it.getString("id"), it.getString("uri"), it.getString("path"), it.getString("name"))
         }
-        bookmarks = json.list("bookmarks") { Bookmark(it.getString("id"), it.getString("trackId"), it.getDouble("time")) }
+        bookmarks = json.list("bookmarks", ::bookmarkFromJson)
+        awaited = json.list("awaited", ::trackFromJson).associateBy { it.path }
+
+        // Version 0.1.0 only kept totals; carry them over so the year's numbers start complete.
+        val known = tracks.filter { it.lastPlayed > 0 }
+        withContext(Dispatchers.IO) {
+            if (!history.exists) history.add(known.flatMap { t -> List(t.playCount) { Play(t.id, t.lastPlayed) } })
+        }
     }
+
+    private fun playlistFromJson(o: JSONObject): Playlist {
+        val ids = o.getJSONArray("trackIds")
+        return Playlist(o.getString("id"), o.getString("name"), List(ids.length()) { ids.getString(it) })
+    }
+
+    private fun bookmarkFromJson(o: JSONObject) =
+        Bookmark(o.getString("id"), o.getString("trackId"), o.getDouble("time"))
 
     private fun trackToJson(t: Track) = JSONObject()
         .put("id", t.id).put("uri", t.uri).put("path", t.path)
@@ -320,6 +466,7 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
         .put("trackNumber", t.trackNumber).put("duration", t.duration)
         .put("artworkKey", t.artworkKey)
         .put("playCount", t.playCount).put("lastPlayed", t.lastPlayed).put("dateAdded", t.dateAdded)
+        .put("favourite", t.favourite)
 
     private fun trackFromJson(o: JSONObject) = Track(
         id = o.getString("id"),
@@ -334,6 +481,7 @@ class Library(private val context: Context, artwork: Artwork, private val scope:
         playCount = o.optInt("playCount"),
         lastPlayed = o.optLong("lastPlayed"),
         dateAdded = o.optLong("dateAdded"),
+        favourite = o.optBoolean("favourite"),
     )
 
     private fun <T> array(items: List<T>, encode: (T) -> JSONObject) =

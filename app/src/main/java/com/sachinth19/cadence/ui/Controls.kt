@@ -43,11 +43,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -192,7 +192,8 @@ fun Modifier.playerBackground(): Modifier {
     )
     var result = background(pal.bar)
     if (pal.isSynthwave) result = result.synthwaveGrid()
-    if (pal.isTerminal) result = result.scanlines(0.25f)
+    if (pal.isTerminal) result = result.scanlinesBehind(0.25f)
+    if (pal.isPaper) result = result.paperDots()
     return result.drawBehind {
         drawRect(Brush.linearGradient(listOf(tint.copy(alpha = tint.alpha * 0.55f), tint.copy(alpha = tint.alpha * 0.12f))))
     }
@@ -223,6 +224,16 @@ fun Cover(key: String?, modifier: Modifier = Modifier, pixels: Int = 192, corner
     }
 }
 
+/** Label of a button or chip. The bundled fonts have a single weight and run small. */
+fun Palette.buttonType(size: Int) = when {
+    isPaper -> list.copy(fontSize = (size + 4).sp)
+    list.fontFamily == monoFont -> list.copy(fontSize = (size + 1).sp)
+    else -> list.copy(fontSize = size.sp, fontWeight = FontWeight.SemiBold)
+}
+
+/** Text colour on an accent-coloured background. */
+fun onAccent(pal: Palette): Color = if (pal.theme == AppTheme.Normal || pal.isSynthwave) Color.White else Color.Black
+
 /** Theme-matched push button. */
 @Composable
 fun KeyButton(
@@ -249,13 +260,18 @@ fun KeyButton(
         AppTheme.Terminal -> Modifier
             .background(if (pressed) pal.accent else Color.Transparent, shape)
             .border(1.5.dp, pal.accent, shape)
+        AppTheme.Paper -> Modifier.sketchBorder(pal.text, fill = if (pressed) pal.text.copy(alpha = 0.18f) else Color.Transparent)
         AppTheme.Synthwave -> Modifier.background(
             Brush.horizontalGradient(listOf(pal.accent, Color(0.55f, 0.25f, 1.0f))), shape,
             alpha = if (pressed) 0.7f else 1f,
         )
         else -> Modifier.background(pal.buttonFill.copy(alpha = if (pressed) 0.65f else 1f), shape)
     }
-    val color = if (pal.isTerminal && !pressed) pal.accent else pal.buttonText
+    val color = when {
+        pal.isPaper -> pal.text
+        pal.isTerminal && !pressed -> pal.accent
+        else -> pal.buttonText
+    }
     Row(
         modifier
             .alpha(if (enabled) 1f else 0.4f)
@@ -267,7 +283,7 @@ fun KeyButton(
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = color)
-        Text(text, style = pal.list.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
+        Text(text, style = pal.buttonType(13), color = color, maxLines = 1)
     }
 }
 
@@ -380,22 +396,17 @@ fun Fader(
 
 /** Seek bar for the current song; seeks when the finger lifts. */
 @Composable
-fun Scrubber(modifier: Modifier = Modifier, onPreview: (Double?) -> Unit = {}) {
+fun Scrubber(preview: MutableState<Float?>, modifier: Modifier = Modifier) {
     val player = LocalPlayer.current
-    var dragged by remember { mutableStateOf<Float?>(null) }
     Fader(
-        value = dragged ?: player.progress,
-        onChange = {
-            dragged = it
-            onPreview(it * player.duration)
-        },
+        value = preview.value ?: player.progress,
+        onChange = { preview.value = it },
         description = "Seek",
         modifier = modifier,
         enabled = player.current != null,
         onFinish = {
-            dragged?.let { player.seek(it * player.duration) }
-            dragged = null
-            onPreview(null)
+            preview.value?.let { player.seek(it * player.duration) }
+            preview.value = null
         },
     )
 }
@@ -415,16 +426,19 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
         pal.label(text),
         Modifier
             .clip(shape)
-            .background(if (selected) pal.accent else pal.eqPanel, shape)
-            .border(1.dp, if (selected) pal.accent else pal.secondaryText.copy(alpha = 0.35f), shape)
+            .then(
+                if (pal.isPaper) {
+                    Modifier.sketchBorder(if (selected) pal.accent else pal.secondaryText, 1.4.dp, if (selected) pal.accent else Color.Transparent)
+                } else {
+                    Modifier
+                        .background(if (selected) pal.accent else pal.eqPanel, shape)
+                        .border(1.dp, if (selected) pal.accent else pal.secondaryText.copy(alpha = 0.35f), shape)
+                }
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        style = pal.list.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-        color = when {
-            !selected -> pal.text
-            pal.theme == AppTheme.Normal || pal.isSynthwave -> Color.White
-            else -> Color.Black
-        },
+        style = pal.buttonType(12),
+        color = if (selected) onAccent(pal) else pal.text,
         maxLines = 1,
     )
 }
@@ -451,11 +465,13 @@ fun speedLabel(rate: Float): String =
     if (rate % 1f == 0f) "${rate.toInt()}×" else String.format(Locale.US, "%.2f", rate).trimEnd('0') + "×"
 
 private fun badges(player: Player): List<String> = buildList {
-    if (player.rate != 1f) add(speedLabel(player.rate))
+    if (player.bitPerfect) add("BIT-PERFECT")
+    else if (player.rate != 1f) add(speedLabel(player.rate))
     if (player.sleepAtEndOfTrack) add("SLEEP: END OF SONG")
     if (player.sleepMinutesLeft > 0) add("SLEEP ${player.sleepMinutesLeft} MIN")
     if (player.loopStart != null) add(if (player.loopEnd == null) "A–" else "A–B")
     if (player.balance != 0f) add(if (player.balance < 0) "BAL L" else "BAL R")
+    player.quality?.let { add(it.title.uppercase()) }
 }
 
 /** Speed, sleep timer, A-B repeat and balance, shown only when set. */

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Base64
 
 plugins {
     alias(libs.plugins.android.application)
@@ -8,7 +9,13 @@ plugins {
 
 // Releases pass their tag, e.g. "v0.1.0".
 val appVersion = providers.environmentVariable("VERSION").orNull
-    ?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.1.0"
+    ?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.2.0"
+
+// The latest entry of the changelog, shown under "What's new". Base64 keeps it a plain string.
+val changes = rootProject.file("CHANGELOG.md").readText().split("\n## ").getOrElse(1) { "" }
+    .substringAfter('\n').substringBefore("\n[").trim()
+val encodedChanges: String = Base64.getEncoder().encodeToString(changes.toByteArray())
+
 val keystore = providers.environmentVariable("KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }
 
 android {
@@ -24,6 +31,7 @@ android {
             .map { it.toIntOrNull() ?: 0 }
             .let { it.getOrElse(0) { 0 } * 10000 + it.getOrElse(1) { 0 } * 100 + it.getOrElse(2) { 0 } }
             .coerceAtLeast(1)
+        buildConfigField("String", "CHANGES", "\"$encodedChanges\"")
     }
 
     signingConfigs {
@@ -54,6 +62,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {
@@ -81,6 +90,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.extractor)
     implementation(libs.media3.session)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)

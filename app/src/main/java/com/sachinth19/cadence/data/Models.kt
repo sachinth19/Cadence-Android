@@ -20,8 +20,15 @@ data class Track(
     val playCount: Int = 0,
     val lastPlayed: Long = 0,
     val dateAdded: Long = 0,
+    val favourite: Boolean = false,
 ) {
     val format: String get() = path.substringAfterLast('/').substringAfterLast('.', "").uppercase(Locale.ROOT)
+
+    val isLossless: Boolean get() = format in LOSSLESS
+
+    private companion object {
+        val LOSSLESS = setOf("FLAC", "WAV", "AIFF", "AIF", "AIFC", "ALAC")
+    }
 }
 
 /** A saved position in a song. */
@@ -40,6 +47,38 @@ data class MusicFolder(val id: String, val uri: String, val path: String, val na
 data class Album(val name: String, val artist: String, val tracks: List<Track>) {
     val artworkKey: String? get() = tracks.firstNotNullOfOrNull { it.artworkKey }
     val duration: Double get() = tracks.sumOf { it.duration }
+}
+
+/** Everything by one artist, including songs shared with others. */
+data class Artist(val name: String, val tracks: List<Track>) {
+    val artworkKey: String? get() = tracks.firstNotNullOfOrNull { it.artworkKey }
+}
+
+private val artistSeparator = Regex("""\s*(?:/|;|\||,\s|\s&\s|\sx\s|\(?\b(?:feat|ft|featuring)\b\.?)\s*""", RegexOption.IGNORE_CASE)
+
+/** Splits credits such as "Sushin Shyam/Dabzee/Vedan" or "A feat. B" into single artists. */
+fun splitArtists(text: String): List<String> {
+    // Names that contain a separator themselves.
+    if (text.equals("AC/DC", ignoreCase = true)) return listOf(text)
+    return text.split(artistSeparator)
+        .map { it.trim().removeSuffix(")").trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+        .ifEmpty { listOf(text) }
+}
+
+fun groupArtists(tracks: List<Track>): List<Artist> {
+    val names = LinkedHashMap<String, String>()
+    val songs = HashMap<String, MutableList<Track>>()
+    for (track in tracks) {
+        for (name in splitArtists(track.artist)) {
+            val key = name.lowercase()
+            names.putIfAbsent(key, name)
+            songs.getOrPut(key) { mutableListOf() }.add(track)
+        }
+    }
+    return names.map { (key, name) -> Artist(name, songs.getValue(key)) }
+        .sortedWith { a, b -> naturalCompare(a.name, b.name) }
 }
 
 enum class RepeatMode {

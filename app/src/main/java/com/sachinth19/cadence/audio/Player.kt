@@ -17,18 +17,24 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.session.MediaSession
 import com.sachinth19.cadence.data.Artwork
 import com.sachinth19.cadence.data.RepeatMode
 import com.sachinth19.cadence.data.Track
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -41,12 +47,16 @@ import androidx.media3.common.Player as Media3Player
 /** A song in the queue. [uid] tells repeated songs apart. */
 data class QueueItem(val uid: Long, val track: Track)
 
+/** How much of the original recording a file keeps. */
+enum class Quality(val title: String) { HiRes("Hi-Res"), Lossless("Lossless") }
+
 /** Playback engine, queue, shuffle/repeat, sleep timer and A-B repeat. Use from the main thread. */
 class Player(
     context: Context,
     private val prefs: SharedPreferences,
     private val artwork: Artwork,
     private val scope: CoroutineScope,
+    private val songs: SongAnalyzer,
     private val onTrackPlayed: (String) -> Unit,
 ) {
     var queue by mutableStateOf(emptyList<QueueItem>())
@@ -70,6 +80,14 @@ class Player(
     var formatInfo by mutableStateOf("")
         private set
 
+    /** Null for compressed formats such as MP3. */
+    var quality by mutableStateOf<Quality?>(null)
+        private set
+
+    /** Wave and loudness of the current song, once it has been analysed. */
+    var analysis by mutableStateOf<SongAnalysis?>(null)
+        private set
+
     /** Playback speed, 0.5…2.0. Pitch is preserved. */
     var rate by mutableFloatStateOf(prefs.getFloat("rate", 1f))
         private set
@@ -78,6 +96,18 @@ class Player(
     var balance by mutableFloatStateOf(prefs.getFloat("balance", 0f))
         private set
     var limiterEnabled by mutableStateOf(prefs.getBoolean("limiter", true))
+        private set
+
+    /** Plays the samples as they are: no equalizer, limiter, balance, even volume or speed change. */
+    var bitPerfect by mutableStateOf(prefs.getBoolean("bitPerfect", false))
+        private set
+
+    /** Plays every song at about the same loudness. */
+    var evenVolume by mutableStateOf(prefs.getBoolean("evenVolume", false))
+        private set
+
+    /** Seconds that songs overlap; 0 is off. */
+    var crossfade by mutableIntStateOf(prefs.getInt("crossfade", 0))
         private set
 
     var sleepAtEndOfTrack by mutableStateOf(false)
@@ -96,7 +126,10 @@ class Player(
 
     val analyzer = Analyzer()
     private val effects = EffectsProcessor(analyzer)
-    val exo: ExoPlayer = buildExoPlayer(context)
+    private val tailEffects = EffectsProcessor(null)
+    private val session = context.getSharedPreferences("session", Context.MODE_PRIVATE)
+    val exo: ExoPlayer = buildExoPlayer(context, effects, handleFocus = true)
+    private val crossfader = Crossfader(exo) { buildExoPlayer(context, tailEffects, handleFocus = false) }
 
     val current: Track? by derivedStateOf { queue.getOrNull(currentIndex)?.track }
     val upNext: List<QueueItem> by derivedStateOf {
@@ -110,44 +143,54 @@ class Player(
     private var sourceOrder = emptyList<Track>()
     private var nextUid = 0L
     private var countedCurrent = false
+    private var analysisJob: Job? = null
+    private var savedPosition = 0.0
 
     init {
         exo.addListener(Listener())
-        exo.setPlaybackSpeed(rate)
+        applySpeed()
         applyRepeatMode()
         updateEffects()
         scope.launch {
             while (true) {
                 heartbeat()
-                delay(if (loopEnd != null && isPlaying) 30L else 250L)
+                delay(if (isPlaying && (loopEnd != null || crossfader.isActive)) 30L else 250L)
             }
         }
     }
 
-    private fun buildExoPlayer(context: Context): ExoPlayer {
+    private fun buildExoPlayer(context: Context, effects: EffectsProcessor, handleFocus: Boolean): ExoPlayer {
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(arrayOf<AudioProcessor>(effects))
-                // A short buffer keeps equalizer changes close to what you hear.
-                .setAudioTrackBufferSizeProvider(
-                    DefaultAudioTrackBufferSizeProvider.Builder()
-                        .setMinPcmBufferDurationUs(150_000)
-                        .setMaxPcmBufferDurationUs(300_000)
-                        .build()
-                )
-                .build()
+            ): AudioSink {
+                val output = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(true)
+                    // A short buffer keeps equalizer changes close to what you hear.
+                    .setAudioTrackBufferSizeProvider(
+                        DefaultAudioTrackBufferSizeProvider.Builder()
+                            .setMinPcmBufferDurationUs(150_000)
+                            .setMaxPcmBufferDurationUs(300_000)
+                            .build()
+                    )
+                    .build()
+                return EffectsSink(output, effects)
+            }
+        }
+        val extractors = ExtractorsFactory {
+            arrayOf<Extractor>(AiffExtractor()) + DefaultExtractorsFactory().createExtractors()
         }
         val attributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
         return ExoPlayer.Builder(context, renderers)
-            .setAudioAttributes(attributes, true)
-            .setHandleAudioBecomingNoisy(true)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractors))
+            .setAudioAttributes(attributes, handleFocus)
+            .setHandleAudioBecomingNoisy(handleFocus)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setSeekBackIncrementMs(SKIP_MS)
             .setSeekForwardIncrementMs(SKIP_MS)
@@ -157,16 +200,42 @@ class Player(
     // Starting playback
 
     fun play(tracks: List<Track>, start: Track? = null) {
-        if (tracks.isEmpty()) return
+        val index = fillQueue(tracks, start)
+        if (index < 0) return
+        exo.setMediaItems(queue.map(::mediaItem), index, 0)
+        exo.prepare()
+        exo.play()
+    }
+
+    /** Fills the queue for a media session, which then hands the returned items to [exo] itself. */
+    fun queueForSession(tracks: List<Track>, start: Track?): MediaSession.MediaItemsWithStartPosition {
+        val index = fillQueue(tracks, start)
+        return MediaSession.MediaItemsWithStartPosition(queue.map(::mediaItem), max(index, 0), 0)
+    }
+
+    /** The current queue and position, for resuming playback from the notification or a headset. */
+    fun sessionItems() = MediaSession.MediaItemsWithStartPosition(
+        queue.map(::mediaItem), max(currentIndex, 0), (currentTime * 1000).toLong(),
+    )
+
+    /** Returns the index to start from, or −1 if there is nothing to play. */
+    private fun fillQueue(tracks: List<Track>, start: Track?): Int {
+        if (tracks.isEmpty()) return -1
+        crossfader.stop()
         sourceOrder = tracks
-        val index = tracks.indexOfFirst { it.id == start?.id }
+        val selected = tracks.indexOfFirst { it.id == start?.id }
         if (shuffle) {
-            val first = if (index >= 0) index else tracks.indices.random()
+            val first = if (selected >= 0) selected else tracks.indices.random()
             val rest = tracks.filterIndexed { i, _ -> i != first }.shuffled()
-            load(listOf(tracks[first]) + rest, 0)
+            queue = (listOf(tracks[first]) + rest).map(::queued)
+            currentIndex = 0
         } else {
-            load(tracks, max(index, 0))
+            queue = tracks.map(::queued)
+            currentIndex = max(selected, 0)
         }
+        startedSong()
+        saveQueue()
+        return currentIndex
     }
 
     fun playShuffled(tracks: List<Track>) {
@@ -177,15 +246,6 @@ class Player(
     fun playInOrder(tracks: List<Track>) {
         changeShuffle(false)
         play(tracks)
-    }
-
-    private fun load(tracks: List<Track>, index: Int) {
-        queue = tracks.map(::queued)
-        currentIndex = index
-        startedSong()
-        exo.setMediaItems(queue.map(::mediaItem), index, 0)
-        exo.prepare()
-        exo.play()
     }
 
     private fun queued(track: Track) = QueueItem(nextUid++, track)
@@ -209,6 +269,72 @@ class Player(
         currentTime = 0.0
         countedCurrent = false
         clearAbRepeat()
+        analyseCurrent()
+        savePosition()
+    }
+
+    private fun analyseCurrent() {
+        analysisJob?.cancel()
+        analysis = null
+        applyVolume()
+        val track = current ?: return
+        analysisJob = scope.launch {
+            val result = songs.analyse(track)
+            if (current?.id != track.id) return@launch
+            analysis = result
+            applyVolume()
+            // Have the next song ready, so its volume is right from the first note.
+            upNext.firstOrNull()?.let { songs.analyse(it.track) }
+        }
+    }
+
+    private fun applyVolume() {
+        val even = if (evenVolume && !bitPerfect) {
+            (analysis ?: current?.let(songs::cached))?.evenGain ?: 1f
+        } else {
+            1f
+        }
+        exo.volume = even * crossfader.fadeIn
+    }
+
+    // Remembering the queue
+
+    private fun saveQueue() {
+        session.edit()
+            .putString("queue", queue.joinToString(",") { it.track.id })
+            .putString("source", sourceOrder.joinToString(",") { it.id })
+            .apply()
+    }
+
+    fun savePosition() {
+        savedPosition = currentTime
+        prefs.edit().putInt("session.index", currentIndex).putFloat("session.position", currentTime.toFloat()).apply()
+    }
+
+    /** Brings back the queue and position from the last time, paused. */
+    fun restore(tracks: List<Track>) {
+        if (queue.isNotEmpty()) return
+        val byId = tracks.associateBy { it.id }
+        fun saved(key: String) = session.getString(key, null).orEmpty().split(",")
+        val ids = saved("queue")
+        val index = prefs.getInt("session.index", -1)
+        val track = ids.getOrNull(index)?.let(byId::get) ?: return
+        val position = prefs.getFloat("session.position", 0f).toDouble()
+        sourceOrder = saved("source").mapNotNull(byId::get)
+        queue = ids.mapNotNull(byId::get).map(::queued)
+        currentIndex = ids.take(index).count { it in byId }
+        startedSong()
+        currentTime = position.coerceIn(0.0, track.duration)
+        countedCurrent = currentTime >= min(track.duration * 0.5, 240.0)
+        savePosition()
+        exo.setMediaItems(queue.map(::mediaItem), currentIndex, (currentTime * 1000).toLong())
+    }
+
+    /** Puts edited song details into the queue. */
+    fun refresh(tracks: List<Track>) {
+        val byId = tracks.associateBy { it.id }
+        queue = queue.map { item -> byId[item.track.id]?.let { item.copy(track = it) } ?: item }
+        for (i in queue.indices) if (queue[i].track.id in byId) exo.replaceMediaItem(i, mediaItem(queue[i]))
     }
 
     // Transport
@@ -226,6 +352,7 @@ class Player(
     }
 
     fun next() {
+        crossfader.stop()
         when {
             currentIndex < 0 -> Unit
             currentIndex < queue.lastIndex -> exo.seekTo(currentIndex + 1, 0)
@@ -236,6 +363,7 @@ class Player(
 
     fun previous() {
         if (currentIndex < 0) return
+        crossfader.stop()
         if (exo.currentPosition > 3000 || currentIndex == 0) seek(0.0) else exo.seekTo(currentIndex - 1, 0)
     }
 
@@ -247,19 +375,25 @@ class Player(
     }
 
     fun stop() {
+        crossfader.stop()
         exo.stop()
         exo.clearMediaItems()
         queue = emptyList()
         currentIndex = -1
         formatInfo = ""
+        quality = null
         startedSong()
+        saveQueue()
     }
 
     fun seek(seconds: Double) {
         if (current == null) return
         val target = seconds.coerceIn(0.0, max(duration, 0.0))
+        crossfader.stop()
+        applyVolume()
         exo.seekTo((target * 1000).toLong())
         currentTime = target
+        savePosition()
     }
 
     /** Jumps forward or back by [seconds] within the current song. */
@@ -303,7 +437,15 @@ class Player(
         }
     }
 
-    private fun clearAbRepeat() {
+    /** Repeats the part from [start] to [end] seconds. */
+    fun loop(start: Double, end: Double) {
+        loopStart = start
+        loopEnd = end
+        seek(start)
+        resume()
+    }
+
+    fun clearAbRepeat() {
         loopStart = null
         loopEnd = null
     }
@@ -312,9 +454,35 @@ class Player(
 
     fun changeRate(value: Float) {
         rate = value.coerceIn(0.5f, 2f)
-        exo.setPlaybackSpeed(rate)
-        analyzer.setClock(isPlaying, rate)
+        applySpeed()
         prefs.edit().putFloat("rate", rate).apply()
+    }
+
+    private fun applySpeed() {
+        val speed = if (bitPerfect) 1f else rate
+        exo.setPlaybackSpeed(speed)
+        analyzer.setClock(isPlaying, speed)
+    }
+
+    fun changeBitPerfect(on: Boolean) {
+        bitPerfect = on
+        prefs.edit().putBoolean("bitPerfect", on).apply()
+        applySpeed()
+        updateEffects()
+        applyVolume()
+    }
+
+    fun changeEvenVolume(on: Boolean) {
+        evenVolume = on
+        prefs.edit().putBoolean("evenVolume", on).apply()
+        applyVolume()
+    }
+
+    fun changeCrossfade(seconds: Int) {
+        crossfade = seconds
+        prefs.edit().putInt("crossfade", seconds).apply()
+        crossfader.stop()
+        applyVolume()
     }
 
     fun changeBalance(value: Float) {
@@ -329,16 +497,33 @@ class Player(
         prefs.edit().putBoolean("limiter", on).apply()
     }
 
+    /** Reads the sound settings again after a backup was restored. */
+    fun reload() {
+        rate = prefs.getFloat("rate", 1f)
+        balance = prefs.getFloat("balance", 0f)
+        limiterEnabled = prefs.getBoolean("limiter", true)
+        bitPerfect = prefs.getBoolean("bitPerfect", false)
+        evenVolume = prefs.getBoolean("evenVolume", false)
+        crossfade = prefs.getInt("crossfade", 0)
+        applySpeed()
+        updateEffects()
+        applyVolume()
+    }
+
     fun applyEqualizer(equalizer: Equalizer) {
         effects.settings = effects.settings.copy(
             filters = equalizer.filters(),
-            preampDb = equalizer.preamp,
+            preampDb = equalizer.effectivePreamp,
             equalizerEnabled = equalizer.isEnabled,
         )
+        tailEffects.settings = effects.settings
     }
 
     private fun updateEffects() {
-        effects.settings = effects.settings.copy(limiterEnabled = limiterEnabled, balance = balance)
+        effects.settings = effects.settings.copy(
+            limiterEnabled = limiterEnabled, balance = balance, bypass = bitPerfect,
+        )
+        tailEffects.settings = effects.settings
     }
 
     fun toggleShuffle() = changeShuffle(!shuffle)
@@ -355,6 +540,7 @@ class Player(
             val position = sourceOrder.indexOfFirst { it.id == track.id }
             if (position >= 0) replaceUpNext(sourceOrder.drop(position + 1).map(::queued))
         }
+        saveQueue()
     }
 
     fun cycleRepeat() {
@@ -385,6 +571,7 @@ class Player(
         val items = tracks.map(::queued)
         queue = queue.take(index) + items + queue.drop(index)
         exo.addMediaItems(index, items.map(::mediaItem))
+        saveQueue()
     }
 
     private fun replaceUpNext(items: List<QueueItem>) {
@@ -393,11 +580,14 @@ class Player(
         queue = queue.take(first) + items
         if (first < oldSize) exo.removeMediaItems(first, oldSize)
         if (items.isNotEmpty()) exo.addMediaItems(items.map(::mediaItem))
+        saveQueue()
     }
 
     fun jumpTo(uid: Long) {
         val index = queue.indexOfFirst { it.uid == uid }
         if (index < 0) return
+        crossfader.stop()
+        applyVolume()
         exo.seekTo(index, 0)
         resume()
     }
@@ -407,6 +597,7 @@ class Player(
         if (index <= currentIndex) return
         queue = queue.filterIndexed { i, _ -> i != index }
         exo.removeMediaItem(index)
+        saveQueue()
     }
 
     /** Moves an Up Next song by one place; positive [direction] is down. */
@@ -416,6 +607,7 @@ class Player(
         if (from <= currentIndex || to <= currentIndex || to > queue.lastIndex) return false
         queue = queue.toMutableList().apply { add(to, removeAt(from)) }
         exo.moveMediaItem(from, to)
+        saveQueue()
         return true
     }
 
@@ -444,6 +636,17 @@ class Player(
             seek(a)
             return
         }
+        if (abs(currentTime - savedPosition) > 10) savePosition()
+        if (crossfade > 0 && a == null && !sleepAtEndOfTrack && repeatMode != RepeatMode.One) {
+            val following = when {
+                currentIndex < queue.lastIndex -> currentIndex + 1
+                repeatMode == RepeatMode.All && queue.size > 1 -> 0
+                else -> null
+            }
+            val wasFading = crossfader.isFading
+            crossfader.tick(crossfade * 1000L, if (exo.duration > 0) exo.duration else 0, following)
+            if (wasFading || crossfader.isFading) applyVolume()
+        }
         val track = current ?: return
         if (!countedCurrent && track.duration > 0 && position >= min(track.duration * 0.5, 240.0)) {
             countedCurrent = true
@@ -454,7 +657,14 @@ class Player(
     private inner class Listener : Media3Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
-            analyzer.setClock(playing, rate)
+            analyzer.setClock(playing, if (bitPerfect) 1f else rate)
+            if (playing) return
+            savePosition()
+            // The main player stops for a moment while it moves to the next song.
+            if (!exo.playWhenReady) {
+                crossfader.stop()
+                applyVolume()
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -482,7 +692,13 @@ class Player(
 
         override fun onTracksChanged(tracks: Tracks) {
             val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } ?: return
-            formatInfo = describe(group.getTrackFormat(0))
+            val format = group.getTrackFormat(0)
+            formatInfo = describe(format)
+            quality = when {
+                current?.isLossless != true && format.sampleMimeType != MimeTypes.AUDIO_ALAC -> null
+                format.sampleRate > 48000 || format.pcmEncoding in HIGH_RESOLUTION -> Quality.HiRes
+                else -> Quality.Lossless
+            }
         }
 
         /** Skips files that were moved, deleted or can't be decoded. */
@@ -518,5 +734,6 @@ class Player(
 
     private companion object {
         const val SKIP_MS = 10_000L
+        val HIGH_RESOLUTION = setOf(C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
     }
 }

@@ -71,6 +71,7 @@ class MusicScanner(private val context: Context, private val artwork: Artwork) {
 
     /** Returns null for files Android can't read. */
     fun read(file: AudioFile): Track? {
+        if (file.name.substringAfterLast('.').lowercase(Locale.ROOT).startsWith("aif")) return readAiff(file)
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, file.uri)
@@ -106,10 +107,47 @@ class MusicScanner(private val context: Context, private val artwork: Artwork) {
         }
     }
 
+    /** Android doesn't know AIFF, so its header and tags are read here. */
+    private fun readAiff(file: AudioFile): Track? = runCatching {
+        val tags = resolver.openInputStream(file.uri)?.use(TagReader::aiff) ?: return null
+        val format = tags.format ?: return null
+        val album = tags["TALB"] ?: UNKNOWN_ALBUM
+        val artist = tags["TPE1"] ?: tags["TPE2"] ?: "Unknown Artist"
+        val artId = if (album == UNKNOWN_ALBUM) file.path else "$artist|$album"
+        Track(
+            id = newId(),
+            uri = file.uri.toString(),
+            path = file.path,
+            title = tags["TIT2"] ?: file.name.substringBeforeLast('.'),
+            artist = artist,
+            album = album,
+            trackNumber = tags["TRCK"]?.substringBefore('/')?.trim()?.toIntOrNull() ?: 0,
+            duration = format.durationUs / 1e6,
+            artworkKey = tags.picture?.let { artwork.store(it, artId) },
+        )
+    }.getOrNull()
+
+    /** The text of a lyrics file with the same name beside the song. */
+    fun lyricsFile(track: Track): String? {
+        val uri = Uri.parse(track.uri)
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+        if (!DocumentsContract.isTreeUri(uri)) return null
+        val sibling = DocumentsContract.buildDocumentUriUsingTree(uri, id.substringBeforeLast('.') + ".lrc")
+        return text(sibling)
+    }
+
+    fun embeddedLyrics(track: Track): String? = runCatching {
+        resolver.openInputStream(Uri.parse(track.uri))?.use { TagReader.lyrics(it, track.format) }
+    }.getOrNull()
+
+    fun text(uri: Uri): String? = runCatching {
+        resolver.openInputStream(uri)?.use { decodeText(it.readBytes()) }
+    }.getOrNull()
+
     private companion object {
         const val UNKNOWN_ALBUM = "Unknown Album"
         val EXTENSIONS = setOf(
-            "mp3", "m4a", "m4b", "aac", "alac", "wav", "flac", "ogg", "oga", "opus",
+            "mp3", "m4a", "m4b", "aac", "alac", "wav", "flac", "ogg", "oga", "opus", "aif", "aiff", "aifc",
         )
     }
 }

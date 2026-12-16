@@ -35,12 +35,11 @@ private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 /** Minutes; 0 is off and −1 the end of the song. */
 private val sleepChoices = listOf(0, 15, 30, 45, 60, 90, -1)
 
-/** Speed, balance, limiter, sleep timer, A-B repeat, bookmarks and appearance. */
+/** What people change while listening. Everything else is in Settings. */
 @Composable
 fun OptionsSheet(onDismiss: () -> Unit) = MenuSheet("Playback", onDismiss) {
     val player = LocalPlayer.current
     val library = LocalLibrary.current
-    val ui = LocalUi.current
     val pal = LocalPalette.current
     val track = player.current
 
@@ -55,8 +54,6 @@ fun OptionsSheet(onDismiss: () -> Unit) = MenuSheet("Playback", onDismiss) {
                 KeyButton("Center", { player.changeBalance(0f) }, enabled = player.balance != 0f)
             }
         }
-
-        SwitchRow("Limiter", "Stops loud peaks from distorting when the equalizer boosts.", player.limiterEnabled) { player.changeLimiter(it) }
 
         Section("Sleep Timer") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -98,38 +95,32 @@ fun OptionsSheet(onDismiss: () -> Unit) = MenuSheet("Playback", onDismiss) {
                     "Add at ${formatTime(player.currentTime)}",
                     { library.addBookmark(track.id, player.currentTime) }, icon = Icons.Filled.BookmarkAdd,
                 )
-                for (bookmark in library.bookmarksFor(track.id)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            formatTime(bookmark.time),
-                            Modifier.weight(1f).clickable { player.seek(bookmark.time) }.padding(vertical = 12.dp),
-                            style = pal.list, color = pal.accent,
-                        )
-                        IconKey(Icons.Filled.Close, "Delete bookmark", { library.removeBookmark(bookmark.id) }, tint = pal.secondaryText, size = 18.dp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (bookmark in library.bookmarksFor(track.id)) {
+                        BookmarkPill(formatTime(bookmark.time), { player.seek(bookmark.time) }) { library.removeBookmark(bookmark.id) }
                     }
                 }
             }
         }
+    }
+}
 
-        Section("Theme") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (theme in AppTheme.entries) Chip(theme.title, ui.theme == theme) { ui.changeTheme(theme) }
-            }
-        }
-
-        Section("Accent Colour") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (choice in AccentChoice.entries) AccentDot(choice, ui.accent == choice) { ui.changeAccent(choice) }
-            }
-        }
-
-        SwitchRow("Visualizer", "Show the live spectrum at the top right.", ui.showVisualizer) { ui.changeShowVisualizer(it) }
-        SwitchRow("Album Colour", "Tint the player with the cover's colour. Not used on the Retro Deck.", ui.artworkBackground) { ui.changeArtworkBackground(it) }
+/** Tap the time to jump there, × to delete it. */
+@Composable
+private fun BookmarkPill(text: String, onJump: () -> Unit, onDelete: () -> Unit) {
+    val pal = LocalPalette.current
+    val outline = if (pal.isPaper) Modifier.sketchBorder(pal.accent, 1.4.dp) else Modifier.border(1.dp, pal.accent, pal.buttonShape)
+    Row(outline, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text, Modifier.clickable(onClickLabel = "Play from here", onClick = onJump).padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
+            style = pal.list, color = pal.accent,
+        )
+        IconKey(Icons.Filled.Close, "Delete bookmark", onDelete, tint = pal.secondaryText, size = 16.dp)
     }
 }
 
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
+fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(title)
         content()
@@ -137,7 +128,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val pal = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange),
@@ -152,7 +143,7 @@ private fun SwitchRow(title: String, subtitle: String, on: Boolean, onChange: (B
 }
 
 @Composable
-private fun AccentDot(choice: AccentChoice, isSelected: Boolean, onClick: () -> Unit) {
+fun AccentDot(choice: AccentChoice, isSelected: Boolean, onClick: () -> Unit) {
     val pal = LocalPalette.current
     val fill = choice.color?.let { Brush.linearGradient(listOf(it, it)) }
         ?: Brush.sweepGradient(listOf(Retro.amber, Color(0xFFFF389E), Color(0xFF40EBFF), Retro.lcdGreen, Retro.amber))

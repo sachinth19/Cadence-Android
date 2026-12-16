@@ -1,11 +1,14 @@
 package com.sachinth19.cadence.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,7 +34,11 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Shuffle
@@ -41,15 +48,23 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,8 +72,12 @@ import androidx.compose.ui.unit.sp
 import com.sachinth19.cadence.data.SortField
 import com.sachinth19.cadence.data.Track
 import com.sachinth19.cadence.data.formatTime
+import com.sachinth19.cadence.data.splitArtists
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.abs
+import kotlin.math.sign
 
 /**
  * Songs under a [header]. Rows keep the list's own order until a sort column is tapped.
@@ -149,17 +168,22 @@ private fun TrackListContent(
                 }
             }
             items(rows, key = { it.id }) { track ->
-                TrackRow(
-                    track = track,
-                    sort = sort,
-                    isCurrent = player.current?.id == track.id,
-                    isSelected = track.id in selected,
-                    onClick = {
-                        if (selected.isEmpty()) player.play(rows, track) else selected = selected.toggle(track.id)
-                    },
-                    onLongClick = { selected = selected.toggle(track.id) },
-                    onMenu = { menu = listOf(track) },
-                )
+                SwipeRow(
+                    onPlayNext = { player.playNext(listOf(track)) },
+                    onQueue = { player.addToQueue(listOf(track)) },
+                ) {
+                    TrackRow(
+                        track = track,
+                        sort = sort,
+                        isCurrent = player.current?.id == track.id,
+                        isSelected = track.id in selected,
+                        onClick = {
+                            if (selected.isEmpty()) player.play(rows, track) else selected = selected.toggle(track.id)
+                        },
+                        onLongClick = { selected = selected.toggle(track.id) },
+                        onMenu = { menu = listOf(track) },
+                    )
+                }
             }
         }
     }
@@ -174,6 +198,54 @@ private fun TrackListContent(
             menu = null
             selected = emptySet()
         }
+    }
+}
+
+/** Swipe right to play the song next, left to add it to the end of Up Next. */
+@Composable
+private fun SwipeRow(onPlayNext: () -> Unit, onQueue: () -> Unit, content: @Composable () -> Unit) {
+    val pal = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val offset = remember { Animatable(0f) }
+    val playNext by rememberUpdatedState(onPlayNext)
+    val queue by rememberUpdatedState(onQueue)
+    val trigger = with(LocalDensity.current) { 88.dp.toPx() }
+    Box(
+        Modifier.pointerInput(Unit) {
+            var position = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { position = 0f },
+                onDragEnd = {
+                    if (position >= trigger) playNext() else if (position <= -trigger) queue()
+                    scope.launch { offset.animateTo(0f) }
+                },
+                onDragCancel = { scope.launch { offset.animateTo(0f) } },
+            ) { event, amount ->
+                event.consume()
+                val before = abs(position) >= trigger
+                position = (position + amount).coerceIn(-trigger * 1.3f, trigger * 1.3f)
+                if (!before && abs(position) >= trigger) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                val target = position
+                scope.launch { offset.snapTo(target) }
+            }
+        }
+    ) {
+        val moved by remember { derivedStateOf { sign(offset.value).toInt() } }
+        if (moved != 0) {
+            Row(
+                Modifier.matchParentSize().background(pal.accent.copy(alpha = 0.22f)).padding(horizontal = 20.dp),
+                horizontalArrangement = if (moved > 0) Arrangement.Start else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (moved > 0) "Play next" else "Add to queue", style = pal.list, color = pal.accent)
+            }
+        }
+        Box(
+            Modifier
+                .graphicsLayer { translationX = offset.value }
+                .background(if (moved != 0) pal.background else Color.Transparent)
+        ) { content() }
     }
 }
 
@@ -296,6 +368,8 @@ fun TrackMenu(
     var choosingPlaylist by remember { mutableStateOf(false) }
     val ids = tracks.map { it.id }
 
+    val single = tracks.singleOrNull()
+
     MenuSheet(if (choosingPlaylist) "Add to Playlist" else title, onDismiss) {
         if (choosingPlaylist) {
             MenuRow(Icons.Filled.Add, "New Playlist") {
@@ -322,6 +396,18 @@ fun TrackMenu(
         MenuRow(Icons.AutoMirrored.Filled.PlaylistPlay, "Play Next") { player.playNext(tracks); onDismiss() }
         MenuRow(Icons.AutoMirrored.Filled.QueueMusic, "Add to Up Next") { player.addToQueue(tracks); onDismiss() }
         MenuRow(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to Playlist…") { choosingPlaylist = true }
+        val favourite = ids.all(library::isFavourite)
+        MenuRow(
+            if (favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (favourite) "Remove from Favourites" else "Add to Favourites",
+        ) { library.toggleFavourite(ids.toSet()); onDismiss() }
+        if (single != null) {
+            MenuRow(Icons.Filled.Person, "Go to Artist") {
+                ui.open(Page.ArtistDetail(splitArtists(single.artist).first()))
+                onDismiss()
+            }
+            MenuRow(Icons.Filled.Edit, "Edit Details") { ui.editingTrack = single; onDismiss() }
+        }
         if (playlistId != null) {
             MenuRow(Icons.Filled.RemoveCircleOutline, "Remove from Playlist") {
                 library.removeFromPlaylist(playlistId, ids.toSet())
