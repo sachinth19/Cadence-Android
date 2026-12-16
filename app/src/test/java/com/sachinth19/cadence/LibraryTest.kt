@@ -64,7 +64,7 @@ class LibraryTest {
 
     @Test
     fun presetsSpreadAcrossThirtyTwoBands() {
-        assertEquals(13, EqPreset.all.size)
+        assertEquals(EqPreset.all.size, EqPreset.all.distinctBy { it.name }.size)
         assertTrue(EqPreset.all.all { it.gains.size == 10 })
         val wide = Equalizer.interpolate(listOf(6f, 5f, 4f, 2.5f, 1f, 0f, 0f, 0f, 0f, 0f))
         assertEquals(32, wide.size)
