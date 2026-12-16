@@ -124,8 +124,9 @@ fun TurntableDeck() {
     Box(Modifier.fillMaxSize().oak().blockTouches().windowInsetsPadding(WindowInsets.safeDrawing)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             if (maxWidth > maxHeight) {
+                val stageWidth = min(maxWidth.value * 0.48f, maxHeight.value * STAGE_WIDTH / STAGE_HEIGHT).dp
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Stage(Modifier.fillMaxHeight().width(min(maxWidth.value * 0.48f, maxHeight.value * STAGE_WIDTH / STAGE_HEIGHT).dp))
+                    Stage(Modifier.fillMaxHeight().width(stageWidth))
                     DeckPanel(preview, Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp))
                 }
             } else {
