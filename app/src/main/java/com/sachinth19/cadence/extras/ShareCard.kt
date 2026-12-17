@@ -10,21 +10,24 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.text.drawText
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.sachinth19.cadence.R
 import com.sachinth19.cadence.data.Artwork
 import com.sachinth19.cadence.data.Track
 import com.sachinth19.cadence.data.YearInMusic
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Colours of a card as ARGB, taken from the current theme. */
-class CardStyle(val background: Int, val text: Int, val secondary: Int, val accent: Int, val handwritten: Boolean)
+class CardStyle(val background: Int, val text: Int, val secondary: Int, val accent: Int)
 
 /** Draws pictures of the current song or the year, for sharing. */
 class ShareCard(private val context: Context, private val artwork: Artwork) {
@@ -113,11 +116,7 @@ class ShareCard(private val context: Context, private val artwork: Artwork) {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
         paint.color = color
         paint.textSize = size
-        paint.typeface = when {
-            style.handwritten -> ResourcesCompat.getFont(context, R.font.patrick_hand)
-            bold -> Typeface.DEFAULT_BOLD
-            else -> Typeface.DEFAULT
-        }
+        paint.typeface = ResourcesCompat.getFont(context, if (bold) R.font.inter_bold else R.font.inter_regular)
         val shown = TextUtils.ellipsize(text, paint, width, TextUtils.TruncateAt.END)
         canvas.drawText(shown, 0, shown.length, x, baseline, paint)
     }

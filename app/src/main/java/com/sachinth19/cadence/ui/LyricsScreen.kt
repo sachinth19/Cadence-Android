@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -22,20 +23,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -47,6 +48,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -68,12 +71,12 @@ import com.sachinth19.cadence.data.LyricLine
 import com.sachinth19.cadence.data.Lyrics
 import com.sachinth19.cadence.data.LyricsSource
 import com.sachinth19.cadence.data.Track
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Locale
-import kotlin.math.abs
 
 /** What the lyrics page is showing. */
 private sealed interface LyricsState {
@@ -92,7 +95,7 @@ fun LyricsScreen() {
     val store = LocalLibrary.current.lyrics
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val pal = coverPalette()
+    val pal = LocalPalette.current.let { theme -> remember(theme) { theme.onCover() } }
     val track = player.current
     var version by remember { mutableIntStateOf(0) }
     var searchAgain by remember { mutableStateOf(false) }
@@ -148,13 +151,13 @@ fun LyricsScreen() {
         }
     }
 
-    CompositionLocalProvider(LocalPalette provides pal) {
+    ProvidePalette(pal) {
         Box(Modifier.fillMaxSize().blockTouches()) {
-            CoverBackdrop(dim = 0.62f, Modifier.fillMaxSize())
+            CoverBackdrop(dim = 0.5f, Modifier.fillMaxSize())
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconKey(Icons.Filled.KeyboardArrowDown, "Close lyrics", { ui.sheet = null }, size = 30.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                Row(Modifier.fillMaxWidth().height(76.dp).padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(track?.artworkKey, Modifier.size(54.dp), corner = 10.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(
                             track?.title ?: "Not Playing", style = pal.list.copy(fontWeight = FontWeight.Bold), color = pal.text,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -162,10 +165,12 @@ fun LyricsScreen() {
                         Text(track?.artist.orEmpty(), style = pal.caption, color = pal.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconKey(
-                        if (player.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (player.isPlaying) "Pause" else "Play", { player.togglePlayPause() }, size = 28.dp, enabled = track != null,
                     )
-                    IconKey(Icons.Filled.MoreVert, "Lyrics options", { showMenu = true }, enabled = track != null)
+                    if (track != null) RoundKey(Icons.Rounded.MoreHoriz, "Lyrics options", { showMenu = true })
+                    HSpace(8.dp)
+                    RoundKey(Icons.Rounded.KeyboardArrowDown, "Close lyrics", { ui.sheet = null })
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when (val current = state) {
@@ -175,10 +180,10 @@ fun LyricsScreen() {
                             "No Lyrics", "Nothing in the song, beside it or on LRCLIB. You can choose an .lrc or text file.",
                         ) {
                             KeyButton("Choose File", choose)
-                            KeyButton("Search", search, icon = Icons.Filled.Search)
+                            KeyButton("Search", search, icon = Icons.Rounded.Search)
                         }
                         LyricsState.Offline -> Message("No Connection", "Couldn't reach LRCLIB to look for lyrics.") {
-                            KeyButton("Try Again", search, icon = Icons.Filled.Search)
+                            KeyButton("Try Again", search, icon = Icons.Rounded.Search)
                         }
                         is LyricsState.Ready -> LyricLines(current.found.shown)
                     }
@@ -351,13 +356,16 @@ private fun SyncedLine(line: LyricLine, distance: Int, isCurrent: Boolean, onCli
         tween(450), label = "alpha",
     )
     val scale by animateFloatAsState(if (isCurrent) 1f else 0.92f, tween(450), label = "scale")
-    val size = if (pal.isPaper) 31.sp else if (pal.list.fontFamily == monoFont) 22.sp else 27.sp
+    val size = 31.sp
+    // Lines further away are out of focus, like the edges of a photo.
+    val blur by animateDpAsState(if (distance < 2 || LocalUi.current.reduceBlur) 0.dp else minOf(distance - 1, 4).dp, tween(450), label = "blur")
     Text(
         if (isCurrent && line.words.isNotEmpty()) litWords(line) else buildAnnotatedString { append(line.text.ifEmpty { "♪" }) },
         Modifier
             .fillMaxWidth()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Play from here", onClick = onClick)
             .padding(vertical = 11.dp)
+            .blur(blur, BlurredEdgeTreatment.Unbounded)
             .graphicsLayer {
                 this.alpha = alpha
                 scaleX = scale
@@ -365,14 +373,14 @@ private fun SyncedLine(line: LyricLine, distance: Int, isCurrent: Boolean, onCli
                 transformOrigin = TransformOrigin(0f, 0.5f)
             },
         style = pal.list.copy(
-            fontSize = size, lineHeight = size * 1.3f,
-            fontWeight = if (pal.isPaper || pal.isTerminal) FontWeight.Normal else FontWeight.Bold,
+            fontSize = size, lineHeight = size * 1.2f,
+            fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp,
         ),
-        color = if (isCurrent) pal.accent else pal.text,
+        color = pal.text,
     )
 }
 
-/** The current line with the words sung so far in the accent colour. */
+/** The current line, with the words that are still to come dimmed. */
 @Composable
 private fun litWords(line: LyricLine) = run {
     val player = LocalPlayer.current

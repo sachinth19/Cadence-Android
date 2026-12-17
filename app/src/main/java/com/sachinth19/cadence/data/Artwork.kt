@@ -57,6 +57,9 @@ class Artwork(context: Context) {
         bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     }
 
+    /** [averageColor] if it has been worked out before. */
+    fun knownAverage(key: String): Int? = colors.get(key)
+
     /** The average colour of a cover as ARGB. Call off the main thread. */
     fun averageColor(key: String): Int? {
         colors.get(key)?.let { return it }

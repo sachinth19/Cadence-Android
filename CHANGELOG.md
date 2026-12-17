@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-17
+
+### Added
+- Home page with top picks, quick picks, recently played and recently added albums, and artists.
+- Search page for songs, albums, artists and playlists.
+- Album, artist and playlist pages that take their colour from the cover.
+- The line being sung is shown in the player.
+- Swipe the cover to change songs, and pull the player down to close it.
+- Dark, Light and Automatic themes.
+
+### Changed
+- New design with Home, Library and Search in a frosted glass bar, which folds away while scrolling.
+- Settings are sorted into pages and can be searched.
+- Sorting moved to a menu at the top of each list, next to a search of that list.
+- The player always takes its colour and background from the cover.
+- The song wave can be swapped for a plain seek bar in Settings.
+
+### Removed
+- Paper, Pitch Black, Retro, Normal, Synthwave and Terminal themes, with the turntable and the cassette deck.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

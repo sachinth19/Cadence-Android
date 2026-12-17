@@ -20,19 +20,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,18 +50,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -77,12 +83,13 @@ import kotlin.math.log2
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 private val faderHeight = 190.dp
 
 private fun number(pattern: String, value: Float) = String.format(Locale.US, pattern, value)
 
-/** A rack-mount unit on the Retro Deck, a clean panel otherwise. */
+/** The equalizer over the whole screen. */
 @Composable
 fun EqualizerScreen() {
     val ui = LocalUi.current
@@ -91,7 +98,7 @@ fun EqualizerScreen() {
     Column(
         Modifier
             .fillMaxSize()
-            .then(if (pal.isRetro) Modifier.brushedMetal() else Modifier.background(pal.background))
+            .background(pal.background)
             .blockTouches()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
@@ -99,15 +106,13 @@ fun EqualizerScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (pal.isRetro) {
-                RetroIconKey(Icons.Filled.KeyboardArrowDown, "Close equalizer", { ui.showEqualizer = false })
-                Text("EQUALIZER", Modifier.weight(1f), style = Retro.engraved(15f), maxLines = 1)
-                LedKey(if (eq.isEnabled) "ON" else "OFF", eq.isEnabled) { eq.changeEnabled(!eq.isEnabled) }
-            } else {
-                IconKey(Icons.Filled.KeyboardArrowDown, "Close equalizer", { ui.showEqualizer = false }, size = 30.dp)
-                Text(if (pal.isTerminal) "> equalizer" else "Equalizer", Modifier.weight(1f), style = pal.heading.copy(fontSize = 22.sp), maxLines = 1)
-                EqSwitch()
-            }
+            RoundKey(Icons.Rounded.KeyboardArrowDown, "Close equalizer", { ui.showEqualizer = false })
+            Text("Equalizer", Modifier.weight(1f).padding(start = 4.dp), style = pal.title, maxLines = 1)
+            Toggle(
+                eq.isEnabled,
+                Modifier.clip(CircleShape).toggleable(eq.isEnabled, role = Role.Switch, onValueChange = eq::changeEnabled)
+                    .semantics { contentDescription = "Equalizer" },
+            )
             KeyButton("Reset", { eq.reset() })
         }
 
@@ -118,7 +123,7 @@ fun EqualizerScreen() {
             Modifier
                 .fillMaxWidth()
                 .alpha(if (eq.isEnabled) 1f else 0.5f)
-                .background(pal.eqPanel, RoundedCornerShape(8.dp))
+                .background(pal.card, RoundedCornerShape(22.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -129,7 +134,7 @@ fun EqualizerScreen() {
         if (LocalPlayer.current.bitPerfect) {
             Text(
                 "Bit-perfect playback is on, so the equalizer is skipped. You can turn it off in Settings.",
-                style = pal.caption, color = if (pal.isRetro) Retro.red else pal.accent,
+                style = pal.caption, color = pal.accent,
             )
         }
         LabelledFader(
@@ -147,12 +152,12 @@ fun EqualizerScreen() {
             KeyButton("Auto Preamp: " + if (eq.autoPreamp) "On" else "Off", { eq.changeAutoPreamp(!eq.autoPreamp) })
             Text(
                 "Makes room for boosted bands, so they never distort.", Modifier.weight(1f),
-                style = pal.caption, color = if (pal.isRetro) Color.Black.copy(alpha = 0.65f) else pal.secondaryText,
+                style = pal.caption, color = pal.secondaryText,
             )
         }
         Text(
             "If loud songs distort, lower the preamp or turn on the limiter.",
-            style = pal.caption, color = if (pal.isRetro) Color.Black.copy(alpha = 0.65f) else pal.secondaryText,
+            style = pal.caption, color = pal.secondaryText,
         )
     }
 }
@@ -169,16 +174,13 @@ private fun LabelledFader(
     fraction: Float,
     enabled: Boolean,
     origin: Float = 0f,
-    onMetal: Boolean = true,
     onChange: (Float) -> Unit,
 ) {
     val pal = LocalPalette.current
-    val dark = pal.isRetro && onMetal
-    val color = if (dark) Color.Black.copy(alpha = 0.7f) else pal.secondaryText
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(pal.label(title), style = pal.caption.copy(fontWeight = FontWeight.Bold), color = color)
-            Text(value, style = pal.caption, color = if (dark) color else pal.text)
+            Text(title, style = pal.caption.copy(fontWeight = FontWeight.SemiBold), color = pal.secondaryText)
+            Text(value, style = pal.caption, color = pal.text)
         }
         Fader(fraction, onChange, title, enabled = enabled, origin = origin)
     }
@@ -207,11 +209,11 @@ private fun SavedPresets(eq: Equalizer) {
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (preset in eq.saved) Chip(preset.name, eq.presetName == preset.name) { eq.apply(preset) }
-        KeyButton("Save", { naming = true }, icon = Icons.Filled.Add)
+        KeyButton("Save", { naming = true }, icon = Icons.Rounded.Add)
         if (eq.saved.any { it.name == eq.presetName }) {
-            KeyButton("Edit", { editing = eq.presetName }, icon = Icons.Filled.Edit)
+            KeyButton("Edit", { editing = eq.presetName }, icon = Icons.Rounded.Edit)
         }
-        KeyButton("Headphones", { correction.launch(arrayOf("text/*", "application/octet-stream")) }, icon = Icons.Filled.Headphones)
+        KeyButton("Headphones", { correction.launch(arrayOf("text/*", "application/octet-stream")) }, icon = Icons.Rounded.Headphones)
     }
     if (naming) {
         NameDialog("Save Preset", "", "Save", { naming = false }) { eq.savePreset(it) }
@@ -233,7 +235,7 @@ private fun GraphicPanel(eq: Equalizer) {
     }
     val wide = eq.mode == EqMode.Graphic32
     Row(Modifier.fillMaxWidth()) {
-        BandFader(pal.label("Pre"), "Preamp", eq.effectivePreamp, eq.isEnabled && !eq.autoPreamp, Modifier.width(34.dp)) { eq.changePreamp(it) }
+        BandFader("Pre", "Preamp", eq.effectivePreamp, eq.isEnabled && !eq.autoPreamp, Modifier.width(34.dp)) { eq.changePreamp(it) }
         Spacer(
             Modifier.padding(horizontal = 4.dp, vertical = 18.dp).width(1.dp).height(faderHeight)
                 .background(pal.secondaryText.copy(alpha = 0.3f))
@@ -264,11 +266,11 @@ private fun BandFader(
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             if (value == 0f) "0" else number("%+.1f", value).removeSuffix(".0"),
-            style = if (pal.isRetro) small.glow(Retro.amber, 2f) else small, color = if (pal.isRetro) Retro.amber else pal.secondaryText,
+            style = small, color = pal.secondaryText,
             maxLines = 1, softWrap = false,
         )
         VerticalFader(value, description, enabled, faderHeight, onChange)
-        Text(label, style = small, color = if (pal.isRetro) Retro.cream.copy(alpha = 0.75f) else pal.secondaryText, maxLines = 1, softWrap = false)
+        Text(label, style = small, color = pal.secondaryText, maxLines = 1, softWrap = false)
     }
 }
 
@@ -302,31 +304,20 @@ private fun VerticalFader(value: Float, description: String, enabled: Boolean, h
         val cx = size.width / 2
         val y = size.height * (1 - gainFraction(value))
         val zero = size.height / 2
-        val tick = if (pal.isRetro) Retro.cream else pal.secondaryText
+        val tick = pal.secondaryText
         for (i in 0..8) {
             val w = if (i == 4) min(26.dp.toPx(), size.width) else min(18.dp.toPx(), size.width * 0.7f)
             drawRect(tick.copy(alpha = if (i == 4) 0.5f else 0.18f), Offset(cx - w / 2, size.height * i / 8), Size(w, 1.dp.toPx()))
         }
         val track = 5.dp.toPx()
         drawRoundRect(
-            if (pal.isRetro) Color.Black else tick.copy(alpha = 0.25f),
+            tick.copy(alpha = 0.25f),
             Offset(cx - track / 2, 0f), Size(track, size.height), CornerRadius(track / 2),
         )
         drawRect(pal.accent, Offset(cx - 1.5.dp.toPx(), min(y, zero)), Size(3.dp.toPx(), abs(zero - y)))
-        if (pal.isRetro) {
-            val w = min(26.dp.toPx(), size.width - 2.dp.toPx())
-            val h = 15.dp.toPx()
-            drawRoundRect(Color.Black.copy(alpha = 0.5f), Offset(cx - w / 2, y - h / 2 + 2.dp.toPx()), Size(w, h), CornerRadius(3.dp.toPx()))
-            drawRoundRect(
-                Brush.verticalGradient(listOf(Color(0.96f, 0.96f, 0.96f), Color(0.6f, 0.6f, 0.6f), Color(0.85f, 0.85f, 0.85f)), y - h / 2, y + h / 2),
-                Offset(cx - w / 2, y - h / 2), Size(w, h), CornerRadius(3.dp.toPx()),
-            )
-            drawRect(Color.Black.copy(alpha = 0.7f), Offset(cx - w / 2, y - 0.75.dp.toPx()), Size(w, 1.5.dp.toPx()))
-        } else {
-            val r = min(8.dp.toPx(), size.width / 2)
-            drawCircle(Color.Black.copy(alpha = 0.3f), r, Offset(cx, y + 1.dp.toPx()))
-            drawCircle(Color.White, r, Offset(cx, y))
-        }
+        val r = min(9.dp.toPx(), size.width / 2)
+        drawCircle(Color.Black.copy(alpha = 0.3f), r, Offset(cx, y + 1.dp.toPx()))
+        drawCircle(Color.White, r, Offset(cx, y))
     }
 }
 
@@ -337,7 +328,7 @@ private fun ParametricPanel(eq: Equalizer) {
     val pal = LocalPalette.current
     for (band in eq.parametric) ParametricRow(eq, band)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        KeyButton("Add Band", { eq.addBand() }, icon = Icons.Filled.Add, enabled = eq.parametric.size < Equalizer.MAX_PARAMETRIC)
+        KeyButton("Add Band", { eq.addBand() }, icon = Icons.Rounded.Add, enabled = eq.parametric.size < Equalizer.MAX_PARAMETRIC)
         Spacer(Modifier.weight(1f))
         Text("${eq.parametric.size} of ${Equalizer.MAX_PARAMETRIC} bands", style = pal.caption, color = pal.secondaryText)
     }
@@ -357,19 +348,19 @@ private fun ParametricRow(eq: Equalizer, band: ParametricBand) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Segmented(FilterKind.entries, band.kind, { it.title }, Modifier.weight(1f)) { eq.updateBand(band.copy(kind = it)) }
-            IconKey(Icons.Filled.Close, "Remove band", { eq.removeBand(band.id) }, tint = pal.secondaryText, size = 18.dp)
+            IconKey(Icons.Rounded.Close, "Remove band", { eq.removeBand(band.id) }, tint = pal.secondaryText, size = 18.dp)
         }
         LabelledFader(
             "Frequency",
             if (band.frequency >= 1000) number("%.2f kHz", band.frequency / 1000) else number("%.0f Hz", band.frequency),
-            log2(band.frequency / Equalizer.MIN_FREQUENCY) / frequencyOctaves, eq.isEnabled, onMetal = false,
+            log2(band.frequency / Equalizer.MIN_FREQUENCY) / frequencyOctaves, eq.isEnabled,
         ) { eq.updateBand(band.copy(frequency = (Equalizer.MIN_FREQUENCY * 2f.pow(it * frequencyOctaves)).roundToInt().toFloat())) }
         if (band.kind.usesGain) {
-            LabelledFader("Gain", number("%+.1f dB", band.gain), gainFraction(band.gain), eq.isEnabled, origin = 0.5f, onMetal = false) {
+            LabelledFader("Gain", number("%+.1f dB", band.gain), gainFraction(band.gain), eq.isEnabled, origin = 0.5f) {
                 eq.updateBand(band.copy(gain = gainAt(it)))
             }
         }
-        LabelledFader("Q", number("%.2f", band.q), log2(band.q / Equalizer.MIN_Q) / qOctaves, eq.isEnabled, onMetal = false) {
+        LabelledFader("Q", number("%.2f", band.q), log2(band.q / Equalizer.MIN_Q) / qOctaves, eq.isEnabled) {
             eq.updateBand(band.copy(q = Equalizer.MIN_Q * 2f.pow(it * qOctaves)))
         }
     }
@@ -390,10 +381,10 @@ private fun ResponseCurve(eq: Equalizer, modifier: Modifier) {
             biquads.sumOf { it.responseDb(frequency, CURVE_RATE) }.toFloat()
         }
     }
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(14.dp)
     Canvas(modifier.clip(shape).background(Color.Black.copy(alpha = if (pal.isDark) 0.3f else 0.04f))) {
         val range = 15f
-        val grid = if (pal.isRetro) Retro.cream else pal.secondaryText
+        val grid = pal.secondaryText
         fun x(frequency: Float) = log10(frequency / 20f) / 3f * size.width
         fun y(db: Float) = size.height / 2 - db.coerceIn(-range, range) / range * size.height / 2
 
@@ -423,6 +414,11 @@ private fun ResponseCurve(eq: Equalizer, modifier: Modifier) {
         drawPath(fill, pal.accent.copy(alpha = 0.15f))
         drawPath(curve, pal.accent, style = Stroke(2.dp.toPx()))
     }
+}
+
+private fun DrawScope.centeredText(measurer: TextMeasurer, text: String, style: TextStyle, center: Offset) {
+    val layout = measurer.measure(text, style)
+    drawText(layout, topLeft = center - Offset(layout.size.width / 2f, layout.size.height / 2f))
 }
 
 private const val CURVE_STEPS = 180

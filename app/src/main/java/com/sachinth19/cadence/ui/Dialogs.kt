@@ -217,7 +217,7 @@ fun NotesDialog(title: String, notes: String, onDismiss: () -> Unit) {
     )
 }
 
-/** "Cadence 0.3.0 is available": update, be reminded tomorrow, or skip this version. */
+/** "Cadence 0.5.0 is available": update, be reminded tomorrow, or skip this version. */
 @Composable
 fun UpdateDialog() {
     val updater = LocalApp.current.updater

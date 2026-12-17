@@ -8,15 +8,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
 /** Colours of the current theme for a picture to share. */
 fun Palette.cardStyle() = CardStyle(
     background = background.toArgb(), text = text.toArgb(),
-    secondary = text.copy(alpha = 0.65f).toArgb(), accent = accent.toArgb(), handwritten = isPaper,
+    secondary = text.copy(alpha = 0.65f).toArgb(), accent = accent.toArgb(),
 )
 
 /** What can be done with the song that is playing. */
@@ -57,14 +58,14 @@ fun SongSheet(onDismiss: () -> Unit) {
         if (track == null) return@MenuSheet
         val isFavourite = library.isFavourite(track.id)
         MenuRow(
-            if (isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             if (isFavourite) "Remove from Favourites" else "Add to Favourites",
         ) { library.toggleFavourite(setOf(track.id)) }
         for (artist in splitArtists(track.artist)) {
-            MenuRow(Icons.Filled.Person, "Go to $artist") { ui.show(Page.ArtistDetail(artist)) }
+            MenuRow(Icons.Rounded.Person, "Go to $artist") { ui.show(Page.ArtistDetail(artist)) }
         }
-        MenuRow(Icons.Filled.Album, "Go to Album") { ui.show(Page.AlbumDetail(track.album)) }
-        MenuRow(Icons.Filled.Share, "Share as a Picture") {
+        MenuRow(Icons.Rounded.Album, "Go to Album") { ui.show(Page.AlbumDetail(track.album)) }
+        MenuRow(Icons.Rounded.Share, "Share as a Picture") {
             scope.launch {
                 val wave = player.analysis?.wave ?: SongAnalysis.placeholder(track.id)
                 runCatching { context.startActivity(app.cards.song(track, wave, pal.cardStyle())) }
@@ -72,10 +73,14 @@ fun SongSheet(onDismiss: () -> Unit) {
             }
         }
         if (app.ringtones.isSupported) {
-            MenuRow(Icons.Filled.NotificationsActive, "Make a Ringtone") { ui.sheet = Sheet.Ringtone }
+            MenuRow(Icons.Rounded.NotificationsActive, "Make a Ringtone") { ui.sheet = Sheet.Ringtone }
         }
-        MenuRow(Icons.Filled.GraphicEq, "Sound Details") { ui.sheet = Sheet.SoundDetails }
-        MenuRow(Icons.Filled.Edit, "Edit Details") {
+        MenuRow(Icons.Rounded.Equalizer, "Equalizer") {
+            ui.sheet = null
+            ui.showEqualizer = true
+        }
+        MenuRow(Icons.Rounded.GraphicEq, "Sound Details") { ui.sheet = Sheet.SoundDetails }
+        MenuRow(Icons.Rounded.Edit, "Edit Details") {
             ui.editingTrack = library.track(track.id) ?: track
             onDismiss()
         }
@@ -113,7 +118,7 @@ fun RingtoneSheet(onDismiss: () -> Unit) {
             }
             Text("${(end - start).toInt()} seconds", style = pal.caption, color = pal.secondaryText)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KeyButton("Listen", { player.loop(start, end) }, icon = Icons.Filled.PlayArrow, enabled = player.current?.id == track.id)
+                KeyButton("Listen", { player.loop(start, end) }, icon = Icons.Rounded.PlayArrow, enabled = player.current?.id == track.id)
                 KeyButton(if (saving) "Saving…" else if (saved != null) "Saved" else "Save", {
                     saving = true
                     scope.launch {
@@ -133,7 +138,7 @@ fun RingtoneSheet(onDismiss: () -> Unit) {
                         tell("Allow Cadence to change settings, then come back and tap again.")
                         runCatching { context.startActivity(app.ringtones.permissionIntent()) }
                     }
-                }, icon = Icons.Filled.NotificationsActive)
+                }, icon = Icons.Rounded.NotificationsActive)
             }
         }
     }

@@ -14,9 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Switch
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -93,7 +92,7 @@ fun OptionsSheet(onDismiss: () -> Unit) = MenuSheet("Playback", onDismiss) {
             } else {
                 KeyButton(
                     "Add at ${formatTime(player.currentTime)}",
-                    { library.addBookmark(track.id, player.currentTime) }, icon = Icons.Filled.BookmarkAdd,
+                    { library.addBookmark(track.id, player.currentTime) }, icon = Icons.Rounded.BookmarkAdd,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (bookmark in library.bookmarksFor(track.id)) {
@@ -109,13 +108,12 @@ fun OptionsSheet(onDismiss: () -> Unit) = MenuSheet("Playback", onDismiss) {
 @Composable
 private fun BookmarkPill(text: String, onJump: () -> Unit, onDelete: () -> Unit) {
     val pal = LocalPalette.current
-    val outline = if (pal.isPaper) Modifier.sketchBorder(pal.accent, 1.4.dp) else Modifier.border(1.dp, pal.accent, pal.buttonShape)
-    Row(outline, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.background(pal.fill, CircleShape), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text, Modifier.clickable(onClickLabel = "Play from here", onClick = onJump).padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
             style = pal.list, color = pal.accent,
         )
-        IconKey(Icons.Filled.Close, "Delete bookmark", onDelete, tint = pal.secondaryText, size = 16.dp)
+        IconKey(Icons.Rounded.Close, "Delete bookmark", onDelete, tint = pal.secondaryText, size = 16.dp)
     }
 }
 
@@ -138,7 +136,7 @@ fun SwitchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) 
             Text(title, style = pal.list, color = pal.text)
             Text(subtitle, style = pal.caption, color = pal.secondaryText)
         }
-        Switch(on, onCheckedChange = null)
+        Toggle(on)
     }
 }
 
@@ -146,7 +144,7 @@ fun SwitchRow(title: String, subtitle: String, on: Boolean, onChange: (Boolean) 
 fun AccentDot(choice: AccentChoice, isSelected: Boolean, onClick: () -> Unit) {
     val pal = LocalPalette.current
     val fill = choice.color?.let { Brush.linearGradient(listOf(it, it)) }
-        ?: Brush.sweepGradient(listOf(Retro.amber, Color(0xFFFF389E), Color(0xFF40EBFF), Retro.lcdGreen, Retro.amber))
+        ?: Brush.linearGradient(0.5f to Color.White, 0.5f to Color(0xFF3A3A3F))
     Spacer(
         Modifier
             .size(38.dp)

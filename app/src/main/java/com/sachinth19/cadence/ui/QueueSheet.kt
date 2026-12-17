@@ -3,6 +3,7 @@ package com.sachinth19.cadence.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,9 +15,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -30,24 +37,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.sachinth19.cadence.data.RepeatMode
 import com.sachinth19.cadence.data.Track
 import com.sachinth19.cadence.data.formatTime
 import kotlin.math.abs
 import kotlin.math.sign
 
-private val rowHeight = 60.dp
+private val rowHeight = 62.dp
 
-/** Now Playing and Up Next. Drag the handles to reorder. */
+/** What is playing and what comes next. Drag the handles to reorder. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueSheet(onDismiss: () -> Unit) {
@@ -59,19 +71,27 @@ fun QueueSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = pal.sidebar,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = pal.sheet,
         contentColor = pal.text,
     ) {
         Column(Modifier.fillMaxHeight(0.85f).navigationBarsPadding()) {
-            SectionLabel("Now Playing", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ModeKey(Icons.Rounded.Shuffle, "Shuffle", player.shuffle, Modifier.weight(1f)) { player.toggleShuffle() }
+                ModeKey(
+                    if (player.repeatMode == RepeatMode.One) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    if (player.repeatMode == RepeatMode.One) "Repeat Song" else "Repeat",
+                    player.repeatMode != RepeatMode.Off, Modifier.weight(1f),
+                ) { player.cycleRepeat() }
+            }
             val current = player.current
             if (current != null) {
                 QueueRow(current, isCurrent = true)
             } else {
                 Text("Nothing playing", Modifier.padding(16.dp), style = pal.list, color = pal.secondaryText)
             }
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel("Up Next", Modifier.weight(1f))
+            Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Continue Playing", Modifier.weight(1f), style = pal.title)
                 if (player.upNext.isNotEmpty()) KeyButton("Clear", { player.clearUpNext() })
             }
             LazyColumn(Modifier.weight(1f)) {
@@ -83,10 +103,10 @@ fun QueueSheet(onDismiss: () -> Unit) {
                         Modifier
                             .zIndex(if (isDragged) 1f else 0f)
                             .graphicsLayer { translationY = if (isDragged) offset else 0f }
-                            .background(if (isDragged) pal.background else Color.Transparent)
+                            .background(if (isDragged) pal.card else Color.Transparent)
                             .clickable { player.jumpTo(item.uid) },
                     ) {
-                        IconKey(Icons.Filled.Close, "Remove from Up Next", { player.removeFromUpNext(item.uid) }, tint = pal.secondaryText, size = 18.dp)
+                        IconKey(Icons.Rounded.Close, "Remove from Up Next", { player.removeFromUpNext(item.uid) }, tint = pal.secondaryText, size = 18.dp)
                         Box(
                             Modifier
                                 .size(44.dp)
@@ -120,7 +140,7 @@ fun QueueSheet(onDismiss: () -> Unit) {
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Filled.DragHandle, "Reorder", Modifier.size(22.dp), tint = pal.secondaryText)
+                            Icon(Icons.Rounded.DragHandle, "Reorder", Modifier.size(22.dp), tint = pal.secondaryText)
                         }
                     }
                 }
@@ -138,10 +158,10 @@ private fun QueueRow(
 ) {
     val pal = LocalPalette.current
     Row(
-        modifier.fillMaxWidth().height(rowHeight).padding(start = 16.dp, end = 4.dp),
+        modifier.fillMaxWidth().height(rowHeight).padding(start = 20.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(track.artworkKey, Modifier.size(40.dp), corner = 3.dp)
+        Cover(track.artworkKey, Modifier.size(46.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(
                 track.title,
@@ -151,7 +171,26 @@ private fun QueueRow(
             )
             Text(track.artist, style = pal.caption, color = pal.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(formatTime(track.duration), Modifier.padding(end = 4.dp), style = pal.caption, color = pal.numbers)
+        Text(formatTime(track.duration), Modifier.padding(end = 4.dp), style = pal.caption, color = pal.secondaryText)
         buttons()
+    }
+}
+
+/** A wide button that stays lit while its mode is on. */
+@Composable
+private fun ModeKey(icon: ImageVector, text: String, isOn: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val pal = LocalPalette.current
+    val color = if (isOn) onAccent(pal) else pal.text
+    Row(
+        modifier
+            .height(44.dp)
+            .clip(CircleShape)
+            .background(if (isOn) pal.accent else pal.fill)
+            .toggleable(isOn, role = Role.Switch) { onClick() },
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = color)
+        Text(text, style = pal.list.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
     }
 }
