@@ -14,6 +14,9 @@ import com.sachinth19.cadence.audio.Player
 import com.sachinth19.cadence.audio.SongAnalyzer
 import com.sachinth19.cadence.data.Artwork
 import com.sachinth19.cadence.data.Library
+import com.sachinth19.cadence.data.RadioBrowser
+import com.sachinth19.cadence.data.RadioStore
+import com.sachinth19.cadence.data.Station
 import com.sachinth19.cadence.extras.Backup
 import com.sachinth19.cadence.extras.PlayerWidget
 import com.sachinth19.cadence.extras.RingtoneMaker
@@ -25,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.media3.common.Player as Media3Player
 
 /** Owns the objects shared by the interface, the playback service and the widget. */
@@ -37,6 +41,8 @@ class CadenceApp : Application() {
     lateinit var artwork: Artwork
         private set
     lateinit var library: Library
+        private set
+    lateinit var radio: RadioStore
         private set
     lateinit var player: Player
         private set
@@ -58,6 +64,7 @@ class CadenceApp : Application() {
         val songs = SongAnalyzer(this)
         artwork = Artwork(this)
         library = Library(this, artwork, scope)
+        radio = RadioStore(prefs, artwork)
         player = Player(this, prefs, artwork, scope, songs) { library.markPlayed(it) }
         equalizer = Equalizer(prefs) { player.applyEqualizer(it) }
         player.applyEqualizer(equalizer)
@@ -68,7 +75,7 @@ class CadenceApp : Application() {
         backup = Backup(this, prefs, library)
 
         library.onLoaded = {
-            player.restore(library.tracks)
+            player.restore(library.tracks + radio.remembered())
             ready.complete(Unit)
         }
         player.exo.addListener(object : Media3Player.Listener {
@@ -108,6 +115,17 @@ class CadenceApp : Application() {
         if (player.current == null) player.play(library.defaultOrder) else player.togglePlayPause()
     }
 
+    /** Plays a station; Next and Previous go through [stations]. */
+    fun play(station: Station, stations: List<Station>) {
+        val tracks = radio.tracks(stations)
+        player.play(tracks, tracks.firstOrNull { it.id == station.trackId })
+        radio.started(station)
+        scope.launch {
+            radio.icon(station)?.let { player.refresh(listOf(station.track(it))) }
+            withContext(Dispatchers.IO) { RadioBrowser.played(station) }
+        }
+    }
+
     suspend fun saveBackup(uri: Uri) = backup.save(uri)
 
     suspend fun restoreBackup(uri: Uri): Boolean {
@@ -115,6 +133,7 @@ class CadenceApp : Application() {
         if (restored) {
             ui.reload()
             equalizer.reload()
+            radio.reload()
             player.reload()
         }
         return restored

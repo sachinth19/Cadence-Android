@@ -83,6 +83,7 @@ fun Library.newestAlbums(): List<Album> = albums.sortedByDescending { album -> a
 
 @Composable
 fun HomePage(importer: Importer) {
+    val app = LocalApp.current
     val ui = LocalUi.current
     val library = LocalLibrary.current
     val player = LocalPlayer.current
@@ -117,6 +118,11 @@ fun HomePage(importer: Importer) {
             }
             item { ShelfTitle("Quick Picks") { ui.open(Page.Songs) } }
             item { QuickPicks(quick) }
+            val stations = (app.radio.favourites + app.radio.recent).distinctBy { it.id }.take(12)
+            if (stations.isNotEmpty()) {
+                item { ShelfTitle("Radio") { ui.openTab(Tab.Radio) } }
+                item { StationShelf(stations) }
+            }
             if (recentAlbums.isNotEmpty()) {
                 item { ShelfTitle("Recently Played") { ui.open(Page.RecentlyPlayed) } }
                 item { AlbumShelf(recentAlbums) }
@@ -214,7 +220,7 @@ fun AlbumCell(album: Album, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     Column(modifier.combinedClickable(onLongClickLabel = "Options", onLongClick = { menu = true }, onClick = onOpen)) {
         Cover(album.artworkKey, Modifier.fillMaxWidth().aspectRatio(1f), pixels = 400, corner = 12.dp)
         Text(
-            album.name, Modifier.padding(top = 7.dp), style = pal.list.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            album.name, Modifier.padding(top = 7.dp), style = pal.list.copy(fontSize = pal.sp(14), fontWeight = FontWeight.Medium),
             color = pal.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Text(album.artist, style = pal.caption, color = pal.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -238,7 +244,7 @@ private fun ArtistCell(artist: Artist, onOpen: () -> Unit) {
 private fun LinkCard(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     val pal = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(pal.card).clickable(onClick = onClick).padding(16.dp),
+        Modifier.fillMaxWidth().card(18.dp).clickable(onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(26.dp), tint = pal.text)

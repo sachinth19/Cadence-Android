@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -449,11 +448,8 @@ fun TrackMenu(
 
 @Composable
 fun MenuSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val app = LocalUi.current
-    val system = isSystemInDarkTheme()
-    val dark = if (app.theme == AppTheme.Automatic) system else app.theme == AppTheme.Dark
     // Panels keep the theme's own colours, also when opened from a page tinted by a cover.
-    val pal = remember(dark, app.accent) { Palette.of(dark, app.accent.color) }
+    val pal = themePalette()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

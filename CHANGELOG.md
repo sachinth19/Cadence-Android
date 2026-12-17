@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-17
+
+### Added
+- Internet radio with live stations in Malayalam, Hindi, Tamil, Telugu, Kannada, Bengali, Marathi, Punjabi, Gujarati, Odia, Assamese and Urdu, and from the rest of the world. Shows what is playing where the station sends it.
+- Favourite and recent stations, also in Android Auto.
+- Paper and Retro themes, with the turntable player.
+
+### Changed
+- Settings start with the library at a glance, quick switches and pictures of the themes.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

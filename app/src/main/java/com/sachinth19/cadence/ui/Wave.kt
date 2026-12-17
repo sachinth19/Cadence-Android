@@ -16,6 +16,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -25,7 +26,9 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import com.sachinth19.cadence.audio.Analyzer
 import com.sachinth19.cadence.audio.SongAnalysis
+import com.sachinth19.cadence.data.isLive
 import kotlin.math.max
+import kotlin.math.sin
 
 /**
  * Seeks in the current song. The finger's place is kept in [preview] as 0…1 and applied when it
@@ -33,7 +36,7 @@ import kotlin.math.max
  */
 fun Modifier.seekGestures(preview: MutableState<Float?>, tap: Boolean): Modifier = composed {
     val player = LocalPlayer.current
-    if (player.current == null) return@composed this
+    if (player.current == null || player.isLive) return@composed this
     val drag = pointerInput(player) {
         fun fraction(x: Float) = (x / size.width).coerceIn(0f, 1f)
         detectHorizontalDragGestures(
@@ -75,14 +78,13 @@ fun SongWave(preview: MutableState<Float?>, modifier: Modifier = Modifier) {
     val blend by animateFloatAsState(if (analysis != null) 1f else 0f, tween(500), label = "wave")
 
     Canvas(modifier.fillMaxWidth().height(74.dp).seekGestures(preview, tap = true)) {
-        // Read here so that every frame draws again.
-        frame.longValue
+        val seconds = frame.longValue % 3_600_000_000_000L / 1e9f
         player.analyzer.readBands(bands)
         val step = 5.4.dp.toPx()
         val count = max((size.width / step).toInt(), 1)
         val slot = size.width / count
         val bar = slot * 0.6f
-        val played = preview.value ?: player.progress
+        val played = if (player.isLive) 1f else preview.value ?: player.progress
         val rest = pal.text.copy(alpha = 0.3f)
         val tallest = size.height - 14.dp.toPx()
         for (i in 0 until count) {
@@ -94,8 +96,13 @@ fun SongWave(preview: MutableState<Float?>, modifier: Modifier = Modifier) {
             val x = i * slot + (slot - bar) / 2
             val y = (size.height - h) / 2
             val isPlayed = (i + 0.5f) / count <= played
-            drawRoundRect(if (isPlayed) pal.accent else rest, Offset(x, y), Size(bar, h), CornerRadius(bar / 2))
+            val tilt = if (pal.isPaper) 1.8f * sin(i * 2.1f + seconds * 4) else 0f
+            rotate(tilt, Offset(x, size.height / 2)) {
+                drawRoundRect(if (isPlayed) pal.accent else rest, Offset(x, y), Size(bar, h), CornerRadius(bar / 2))
+            }
         }
+        // A live station has no position.
+        if (player.isLive) return@Canvas
         val x = played * size.width
         val line = 3.dp.toPx()
         drawRoundRect(pal.accent, Offset(x - line / 2, 6.dp.toPx()), Size(line, size.height - 6.dp.toPx()), CornerRadius(line / 2))

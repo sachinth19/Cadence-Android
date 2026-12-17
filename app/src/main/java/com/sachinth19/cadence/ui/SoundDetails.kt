@@ -99,7 +99,7 @@ fun SoundDetailsSheet(onDismiss: () -> Unit) {
                 Text("Play a song to see its details.", style = pal.list, color = pal.secondaryText)
             } else {
                 val stream = player.stream
-                Section("File") {
+                Section(if (player.isLive) "Station" else "File") {
                     Fact("Format", track.format + (player.quality?.let { "  ·  ${it.title}" } ?: if (track.isLossless) "  ·  Lossless" else ""))
                     if (stream != null && stream.sampleRate > 0) Fact("Sample rate", khz(stream.sampleRate))
                     if (stream != null && stream.bits > 0) Fact("Bit depth", "${stream.bits} bit")

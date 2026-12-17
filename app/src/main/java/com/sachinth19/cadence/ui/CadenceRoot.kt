@@ -66,13 +66,15 @@ fun CadenceRoot(app: CadenceApp) {
         LocalArtwork provides app.artwork,
         LocalUi provides app.ui,
     ) {
-        CadenceTheme(app.ui) {
+        CadenceTheme {
             val ui = app.ui
             val pal = LocalPalette.current
             val showLyrics = ui.sheet == Sheet.Lyrics
             // The player and the lyrics are dark in every theme.
             val onCover = showLyrics || (ui.showPlayer && !ui.showEqualizer && !ui.showSettings)
-            SystemBarIcons(dark = !pal.isDark && !onCover)
+            // The Retro player stands on light wood.
+            val onWood = pal.isRetro && onCover && !showLyrics
+            SystemBarIcons(dark = onWood || (!pal.isDark && !onCover))
             val importer = rememberImporter(app)
             NotificationPermission()
 

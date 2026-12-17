@@ -1,7 +1,9 @@
 package com.sachinth19.cadence.ui
 
 import android.os.Build
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -14,6 +16,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.translate
@@ -46,10 +50,20 @@ fun Modifier.glassSource(glass: Glass): Modifier =
             drawLayer(glass.layer)
         }
 
+/** The bars of Paper and Retro aren't glass: one is drawn on paper, the other a piece of wood. */
+@Composable
+private fun Modifier.solid(): Modifier {
+    val pal = LocalPalette.current
+    if (pal.isPaper) return sketchBorder(pal.text.copy(alpha = 0.75f), 1.6.dp, Color(0xFF26292F))
+    val shape = RoundedCornerShape(12.dp)
+    return clip(shape).background(Brush.verticalGradient(Retro.wood)).border(1.dp, Color(0x66FFD9A0), shape)
+}
+
 /** Frosted glass. Before Android 12, and with Reduce Blur on, it is a nearly solid colour. */
 @Composable
 fun Modifier.frosted(shape: Shape, edge: Boolean = true): Modifier {
     val pal = LocalPalette.current
+    if (edge && pal.look != Look.Plain) return solid()
     val glass = LocalGlass.current
     val blurs = glass != null && !LocalUi.current.reduceBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val blurred = rememberGraphicsLayer()

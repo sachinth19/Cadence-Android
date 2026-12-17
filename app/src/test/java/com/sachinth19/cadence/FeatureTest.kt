@@ -15,14 +15,18 @@ import com.sachinth19.cadence.data.FoundLyrics
 import com.sachinth19.cadence.data.Play
 import com.sachinth19.cadence.data.SmartOrder
 import com.sachinth19.cadence.data.SmartPlaylist
+import com.sachinth19.cadence.data.Station
 import com.sachinth19.cadence.data.TagReader
 import com.sachinth19.cadence.data.Track
 import com.sachinth19.cadence.data.YearInMusic
 import com.sachinth19.cadence.data.cleanTitle
 import com.sachinth19.cadence.data.groupArtists
+import com.sachinth19.cadence.data.isHls
+import com.sachinth19.cadence.data.isLive
 import com.sachinth19.cadence.data.parseLyrics
 import com.sachinth19.cadence.data.pickLyrics
 import com.sachinth19.cadence.data.splitArtists
+import com.sachinth19.cadence.data.tidyStations
 import com.sachinth19.cadence.extras.RingtoneMaker
 import com.sachinth19.cadence.extras.isNewer
 import org.junit.Assert.assertArrayEquals
@@ -249,5 +253,35 @@ class FeatureTest {
         CoverColors.blur(point, 9, 9, 1)
         assertTrue(point[40] and 0xFF in 1..60)
         assertTrue(point[31] and 0xFF > 0)
+    }
+
+    private fun station(id: String, name: String, url: String, hls: Boolean = false) =
+        Station(id, name, url, "Malayalam", "India", "AAC", 64, hls, "")
+
+    @Test
+    fun stationsAreTidied() {
+        val found = tidyStations(
+            listOf(
+                station("1", "  Radio   One ", "http://a.example/live"),
+                station("2", "Radio One HD", "https://a.example/live/"),
+                station("3", "", "http://b.example/live"),
+                station("4", "Broken", "mms://c.example/live"),
+                station("5", "radio one", "http://d.example/live"),
+                station("6", "Radio Two", "http://e.example/live"),
+            )
+        )
+        assertEquals(listOf("1", "6"), found.map { it.id })
+        assertEquals("Radio One", found.first().name)
+    }
+
+    @Test
+    fun stationsAreLiveEntries() {
+        val plain = station("abc", "One", "http://a.example/live").track(null)
+        val list = station("abc", "One", "http://a.example/live", hls = true).track(null)
+        assertTrue(plain.isLive && list.isLive && !track("1").isLive)
+        assertTrue(list.isHls && !plain.isHls)
+        assertEquals("AAC", plain.format)
+        assertEquals("AAC", list.format)
+        assertEquals("Malayalam · AAC 64 kbps", plain.artist)
     }
 }

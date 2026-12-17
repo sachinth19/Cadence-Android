@@ -17,9 +17,12 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -29,10 +32,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.metadata.icy.IcyInfo
 import androidx.media3.session.MediaSession
 import com.sachinth19.cadence.data.Artwork
+import com.sachinth19.cadence.data.RadioBrowser
 import com.sachinth19.cadence.data.RepeatMode
 import com.sachinth19.cadence.data.Track
+import com.sachinth19.cadence.data.isHls
+import com.sachinth19.cadence.data.isLive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -91,6 +98,12 @@ class Player(
     var quality by mutableStateOf<Quality?>(null)
         private set
 
+    /** What a live station says it is playing, e.g. "Artist - Title". */
+    private var onAir by mutableStateOf<String?>(null)
+    private var isConnecting by mutableStateOf(false)
+    private var isSilent by mutableStateOf(false)
+    private var reconnects by mutableIntStateOf(0)
+
     /** Wave and loudness of the current song, once it has been analysed. */
     var analysis by mutableStateOf<SongAnalysis?>(null)
         private set
@@ -146,6 +159,16 @@ class Player(
     val upNext: List<QueueItem> by derivedStateOf {
         if (currentIndex < 0) emptyList() else queue.drop(currentIndex + 1)
     }
+    val isLive: Boolean get() = current?.isLive == true
+
+    /** What is on at a live station, or how the connection is doing. Null for songs. */
+    val liveLine: String?
+        get() = when {
+            !isLive -> null
+            isSilent -> "This station isn't answering"
+            isConnecting || reconnects > 0 -> "Connecting…"
+            else -> onAir ?: "On air"
+        }
     val duration: Double get() = current?.duration ?: 0.0
     val progress: Float get() = if (duration > 0) (currentTime / duration).toFloat().coerceIn(0f, 1f) else 0f
     val sleepTimerActive: Boolean get() = sleepDeadline > 0 || sleepAtEndOfTrack
@@ -156,6 +179,7 @@ class Player(
     private var countedCurrent = false
     private var analysisJob: Job? = null
     private var savedPosition = 0.0
+    private var lastBeat = 0L
 
     init {
         exo.addListener(Listener())
@@ -198,8 +222,10 @@ class Player(
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
+        // Radio stations often move between http and https.
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setUserAgent(RadioBrowser.AGENT)
         return ExoPlayer.Builder(context, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context, extractors))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
             .setAudioAttributes(attributes, handleFocus)
             .setHandleAudioBecomingNoisy(handleFocus)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -235,7 +261,7 @@ class Player(
         crossfader.stop()
         sourceOrder = tracks
         val selected = tracks.indexOfFirst { it.id == start?.id }
-        if (shuffle) {
+        if (shuffle && !tracks.first().isLive) {
             val first = if (selected >= 0) selected else tracks.indices.random()
             val rest = tracks.filterIndexed { i, _ -> i != first }.shuffled()
             queue = (listOf(tracks[first]) + rest).map(::queued)
@@ -272,6 +298,7 @@ class Player(
         return MediaItem.Builder()
             .setMediaId(item.uid.toString())
             .setUri(track.uri)
+            .setMimeType(if (track.isHls) MimeTypes.APPLICATION_M3U8 else null)
             .setMediaMetadata(metadata)
             .build()
     }
@@ -282,6 +309,12 @@ class Player(
     private fun startedSong() {
         currentTime = 0.0
         countedCurrent = false
+        onAir = null
+        isSilent = false
+        reconnects = 0
+        applySpeed()
+        applyRepeatMode()
+        exo.setWakeMode(if (isLive) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL)
         clearAbRepeat()
         analyseCurrent()
         savePosition()
@@ -355,6 +388,13 @@ class Player(
 
     fun resume() {
         if (current == null) return
+        if (isLive) {
+            // Joins again where the station is now, not where it was paused.
+            isSilent = false
+            reconnects = 0
+            exo.stop()
+            exo.seekToDefaultPosition()
+        }
         if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare()
         exo.play()
     }
@@ -362,7 +402,7 @@ class Player(
     fun pause() = exo.pause()
 
     fun togglePlayPause() {
-        if (isPlaying) pause() else resume()
+        if (isPlaying || (isLive && !isSilent && (isConnecting || reconnects > 0))) pause() else resume()
     }
 
     fun next() {
@@ -378,7 +418,7 @@ class Player(
     fun previous() {
         if (currentIndex < 0) return
         crossfader.stop()
-        if (exo.currentPosition > 3000 || currentIndex == 0) seek(0.0) else exo.seekTo(currentIndex - 1, 0)
+        if ((exo.currentPosition > 3000 && !isLive) || currentIndex == 0) seek(0.0) else exo.seekTo(currentIndex - 1, 0)
     }
 
     /** The STOP key: pause and rewind to the start of the song. */
@@ -402,7 +442,7 @@ class Player(
     }
 
     fun seek(seconds: Double) {
-        if (current == null) return
+        if (current == null || isLive) return
         val target = seconds.coerceIn(0.0, max(duration, 0.0))
         crossfader.stop()
         applyVolume()
@@ -438,7 +478,7 @@ class Player(
 
     /** First call marks A, second marks B (and starts looping), third clears. */
     fun cycleAbRepeat() {
-        if (current == null) return
+        if (current == null || isLive) return
         val now = exo.currentPosition / 1000.0
         val start = loopStart
         if (start == null) {
@@ -474,7 +514,7 @@ class Player(
     }
 
     private fun applySpeed() {
-        val speed = if (bitPerfect) 1f else rate
+        val speed = if (bitPerfect || isLive) 1f else rate
         exo.setPlaybackSpeed(speed)
         analyzer.setClock(isPlaying, speed)
     }
@@ -571,7 +611,8 @@ class Player(
     }
 
     private fun applyRepeatMode() {
-        exo.repeatMode = when (repeatMode) {
+        // A station that ends has lost its connection, so it starts again.
+        exo.repeatMode = if (isLive) Media3Player.REPEAT_MODE_ONE else when (repeatMode) {
             RepeatMode.Off -> Media3Player.REPEAT_MODE_OFF
             RepeatMode.All -> Media3Player.REPEAT_MODE_ALL
             RepeatMode.One -> Media3Player.REPEAT_MODE_ONE
@@ -646,7 +687,14 @@ class Player(
                 sleepMinutesLeft = ceil(left / 60_000.0).toInt()
             }
         }
+        val now = SystemClock.elapsedRealtime()
+        val sinceLastBeat = now - lastBeat
+        lastBeat = now
         if (!isPlaying) return
+        if (isLive) {
+            currentTime += sinceLastBeat / 1000.0
+            return
+        }
 
         val position = exo.currentPosition / 1000.0
         currentTime = if (duration > 0) min(position, duration) else position
@@ -704,8 +752,12 @@ class Player(
     private inner class Listener : Media3Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
-            analyzer.setClock(playing, if (bitPerfect) 1f else rate)
-            if (playing) return
+            analyzer.setClock(playing, if (bitPerfect || isLive) 1f else rate)
+            if (playing) {
+                isSilent = false
+                reconnects = 0
+                return
+            }
             savePosition()
             // The main player stops for a moment while it moves to the next song.
             if (!exo.playWhenReady) {
@@ -733,7 +785,15 @@ class Player(
             if (currentIndex < queue.lastIndex) exo.seekTo(currentIndex + 1, 0) else seek(0.0)
         }
 
+        override fun onMetadata(metadata: Metadata) {
+            for (i in 0 until metadata.length()) {
+                val info = metadata.get(i) as? IcyInfo ?: continue
+                onAir = info.title?.trim()?.trim('-')?.trim()?.ifEmpty { null }
+            }
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
+            isConnecting = playbackState == Media3Player.STATE_BUFFERING
             if (playbackState == Media3Player.STATE_ENDED && queue.isNotEmpty()) stop()
         }
 
@@ -761,12 +821,29 @@ class Player(
 
         /** Skips files that were moved, deleted or can't be decoded. */
         override fun onPlayerError(error: PlaybackException) {
-            if (currentIndex in 0 until queue.lastIndex) {
+            if (isLive) reconnect()
+            else if (currentIndex in 0 until queue.lastIndex) {
                 exo.seekTo(currentIndex + 1, 0)
                 exo.prepare()
             } else {
                 stop()
             }
+        }
+    }
+
+    /** Tries a station a few more times before giving up on it. */
+    private fun reconnect() {
+        val id = current?.id
+        if (reconnects >= 3) {
+            isSilent = true
+            return
+        }
+        reconnects++
+        scope.launch {
+            delay(1500L * reconnects)
+            if (current?.id != id || exo.playerError == null) return@launch
+            exo.seekToDefaultPosition()
+            exo.prepare()
         }
     }
 

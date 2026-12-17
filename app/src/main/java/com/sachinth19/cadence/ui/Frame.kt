@@ -1,6 +1,7 @@
 package com.sachinth19.cadence.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -32,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,6 +60,32 @@ fun pagePadding(underBar: Boolean = false): PaddingValues {
         top = if (underBar) 0.dp else system.calculateTopPadding() + topBarHeight,
         bottom = system.calculateBottomPadding() + bottomBarSpace,
     )
+}
+
+/** The sheet a page is written on. */
+@Composable
+fun Modifier.pageSurface(): Modifier {
+    val pal = LocalPalette.current
+    val page = background(pal.background)
+    return when (pal.look) {
+        Look.Plain -> page
+        Look.Paper -> page.paperDots()
+        Look.Retro -> page.background(Brush.verticalGradient(listOf(Color(0x40A8692F), Color.Transparent)))
+    }
+}
+
+/** A raised area in the theme's own material. */
+@Composable
+fun Modifier.card(corner: Dp = 22.dp): Modifier {
+    val pal = LocalPalette.current
+    return when (pal.look) {
+        Look.Plain -> clip(RoundedCornerShape(corner)).background(pal.card)
+        Look.Paper -> sketchBorder(pal.text.copy(alpha = 0.5f), 1.5.dp, pal.card).padding(2.dp)
+        Look.Retro -> {
+            val shape = RoundedCornerShape(8.dp)
+            clip(shape).background(pal.card).border(1.dp, Brush.verticalGradient(listOf(Color(0x40FFE2BA), Color(0x80000000))), shape)
+        }
+    }
 }
 
 /** How far a list has moved from its start, from 0 to 1 after [distance]. */
@@ -91,7 +120,7 @@ fun Frame(
     val pal = LocalPalette.current
     val glass = rememberGlass()
     Box(Modifier.fillMaxSize().background(pal.background)) {
-        Box(Modifier.fillMaxSize().glassSource(glass).background(pal.background)) { content() }
+        Box(Modifier.fillMaxSize().glassSource(glass).pageSurface()) { content() }
         CompositionLocalProvider(LocalGlass provides glass) {
             Box(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.matchParentSize().graphicsLayer { alpha = scrolled() }.frosted(RectangleShape, edge = false))
@@ -124,6 +153,7 @@ fun RoundKey(icon: ImageVector, description: String, onClick: () -> Unit, modifi
             .clip(CircleShape)
             .background(pal.background.copy(alpha = 0.35f))
             .background(pal.fill)
+            .then(if (pal.isPaper) Modifier.border(1.5.dp, pal.text.copy(alpha = 0.6f), CircleShape) else Modifier)
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

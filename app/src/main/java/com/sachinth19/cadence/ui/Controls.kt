@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -58,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
@@ -143,19 +145,30 @@ fun KeyButton(
     strong: Boolean = false,
 ) {
     val pal = LocalPalette.current
-    val color = if (strong) pal.background.copy(alpha = 1f) else pal.text
+    val color = when {
+        pal.isRetro -> Retro.ink
+        strong -> pal.background.copy(alpha = 1f)
+        else -> pal.text
+    }
+    val surface = when (pal.look) {
+        Look.Plain -> Modifier.clip(CircleShape).background(if (strong) pal.text else pal.fill)
+        Look.Paper -> Modifier.sketchBorder(pal.text, 1.6.dp, if (strong) pal.text else Color.Transparent)
+        Look.Retro -> Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(Brush.verticalGradient(if (strong) listOf(Color(0xFFFFD27A), Retro.amber) else Retro.metal))
+            .border(1.dp, Color.Black.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
+    }
     Row(
         modifier
             .alpha(if (enabled) 1f else 0.4f)
-            .clip(CircleShape)
-            .background(if (strong) pal.text else pal.fill)
+            .then(surface)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = color)
-        Text(text, style = pal.list.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
+        Text(text, style = pal.list.copy(fontSize = pal.sp(14), fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
     }
 }
 
@@ -272,15 +285,22 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, modifier:
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     val pal = LocalPalette.current
+    val surface = when (pal.look) {
+        Look.Plain -> Modifier.clip(CircleShape).background(if (selected) pal.accent else pal.fill)
+        Look.Paper -> Modifier.sketchBorder(if (selected) pal.accent else pal.secondaryText, 1.4.dp, if (selected) pal.accent else Color.Transparent)
+        Look.Retro -> Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (selected) pal.accent else Color.Black.copy(alpha = 0.35f))
+            .border(1.dp, Color(0x40FFE2BA), RoundedCornerShape(5.dp))
+    }
     Text(
         text,
         Modifier
-            .clip(CircleShape)
-            .background(if (selected) pal.accent else pal.fill)
+            .then(surface)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { this.selected = selected }
             .padding(horizontal = 14.dp, vertical = 9.dp),
-        style = pal.list.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+        style = pal.list.copy(fontSize = pal.sp(14), fontWeight = FontWeight.SemiBold),
         color = if (selected) onAccent(pal) else pal.text,
         maxLines = 1,
     )
@@ -291,7 +311,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 fun Toggle(on: Boolean, modifier: Modifier = Modifier) {
     val pal = LocalPalette.current
     val position by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "switch")
-    val lit = if (LocalUi.current.accent == AccentChoice.Theme) Color(0xFF34C25A) else pal.accent
+    val lit = if (LocalUi.current.accent == AccentChoice.Theme && pal.look == Look.Plain) Color(0xFF34C25A) else pal.accent
     Canvas(modifier.size(51.dp, 31.dp)) {
         val corner = CornerRadius(size.height / 2)
         drawRoundRect(pal.text.copy(alpha = 0.18f), cornerRadius = corner)
@@ -325,7 +345,7 @@ fun StatusBadges(modifier: Modifier = Modifier) {
             Text(
                 text,
                 Modifier.background(pal.accent.copy(alpha = 0.2f), CircleShape).padding(horizontal = 9.dp, vertical = 3.dp),
-                style = pal.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                style = pal.caption.copy(fontSize = pal.sp(11), fontWeight = FontWeight.SemiBold),
                 color = pal.accent, maxLines = 1,
             )
         }

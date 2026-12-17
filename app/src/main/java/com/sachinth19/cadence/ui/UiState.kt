@@ -12,6 +12,7 @@ sealed interface Page {
     data object Home : Page
     data object Library : Page
     data object Search : Page
+    data object Radio : Page
     data object Songs : Page
     data object Albums : Page
     data object Artists : Page
@@ -34,6 +35,7 @@ sealed interface Page {
 enum class Tab(val title: String, val root: Page) {
     Home("Home", Page.Home),
     Library("Library", Page.Library),
+    Radio("Radio", Page.Radio),
     Search("Search", Page.Search),
 }
 

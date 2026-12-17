@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.sachinth19.cadence.data.Lyrics
 import com.sachinth19.cadence.data.RepeatMode
 import com.sachinth19.cadence.data.formatTime
+import com.sachinth19.cadence.data.isLive
 import com.sachinth19.cadence.data.splitArtists
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
@@ -108,7 +109,11 @@ fun NowPlayingScreen() {
                 }
             }
     ) {
-        CoverBackdrop(dim = 0.42f, Modifier.fillMaxSize())
+        if (LocalPalette.current.isRetro) {
+            TurntableDeck()
+            return@Box
+        }
+        CoverBackdrop(dim = if (LocalPalette.current.isPaper) 0.6f else 0.42f, Modifier.fillMaxSize())
         ProvidePalette(playerPalette()) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 PlayerTop()
@@ -121,7 +126,7 @@ fun NowPlayingScreen() {
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Controls() }
                         }
                     } else {
-                        val cover = minOf(maxWidth - 56.dp, room - 400.dp).coerceAtLeast(120.dp)
+                        val cover = minOf(maxWidth - 56.dp, room - (if (LocalPalette.current.isPaper) 420.dp else 400.dp)).coerceAtLeast(120.dp)
                         Column(
                             Modifier.fillMaxSize().padding(horizontal = 28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -141,42 +146,60 @@ fun NowPlayingScreen() {
 private fun PlayerTop() {
     val ui = LocalUi.current
     val pal = LocalPalette.current
-    val library = LocalLibrary.current
     val track = LocalPlayer.current.current
+    val hasAlbum = track != null && !track.isLive && track.album.isNotBlank()
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.padding(top = 6.dp).size(38.dp, 5.dp).background(pal.text.copy(alpha = 0.45f), CircleShape))
         Row(Modifier.fillMaxWidth().height(54.dp).padding(start = 10.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconKey(Icons.Rounded.KeyboardArrowDown, "Close player", { ui.showPlayer = false }, size = 30.dp)
             Column(
                 Modifier.weight(1f).padding(horizontal = 4.dp)
-                    .clickable(enabled = track != null, onClickLabel = "Show album") { track?.let { ui.show(Page.AlbumDetail(it.album)) } },
+                    .clickable(enabled = hasAlbum, onClickLabel = "Show album") { track?.let { ui.show(Page.AlbumDetail(it.album)) } },
             ) {
-                if (track != null && track.album.isNotBlank()) {
-                    Text("Playing from", style = pal.caption.copy(fontSize = 11.sp), color = pal.secondaryText, maxLines = 1)
+                if (track != null && (hasAlbum || track.isLive)) {
+                    Text(if (track.isLive) "Live" else "Playing from", style = pal.caption.copy(fontSize = pal.sp(11)), color = pal.secondaryText, maxLines = 1)
                     Text(
-                        track.album, style = pal.caption.copy(fontWeight = FontWeight.SemiBold), color = pal.text,
+                        if (track.isLive) "Radio" else track.album, style = pal.caption.copy(fontWeight = FontWeight.SemiBold), color = pal.text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            val loved = track != null && library.isFavourite(track.id)
-            IconKey(
-                if (loved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                if (loved) "Remove from Favourites" else "Add to Favourites",
-                { track?.let { library.toggleFavourite(setOf(it.id)) } },
-                tint = if (loved) pal.accent else pal.text, enabled = track != null,
-            )
-            IconKey(Icons.Rounded.Lyrics, "Lyrics", { ui.sheet = Sheet.Lyrics })
+            FavouriteKey(pal.text, pal.accent)
+            if (track?.isLive != true) IconKey(Icons.Rounded.Lyrics, "Lyrics", { ui.sheet = Sheet.Lyrics })
             IconKey(Icons.Rounded.Tune, "Playback options", { ui.sheet = Sheet.Options })
             IconKey(Icons.Rounded.MoreVert, "Song options", { ui.sheet = Sheet.Song })
         }
     }
 }
 
+/** The heart of the current song or station. */
+@Composable
+fun FavouriteKey(tint: Color, lit: Color) {
+    val library = LocalLibrary.current
+    val radio = LocalApp.current.radio
+    val track = LocalPlayer.current.current
+    val station = track?.takeIf { it.isLive }?.let(radio::station)
+    val loved = when {
+        track == null -> false
+        track.isLive -> station != null && radio.isFavourite(station)
+        else -> library.isFavourite(track.id)
+    }
+    IconKey(
+        if (loved) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+        if (loved) "Remove from Favourites" else "Add to Favourites",
+        {
+            if (station != null) radio.toggleFavourite(station)
+            else if (track != null && !track.isLive) library.toggleFavourite(setOf(track.id))
+        },
+        tint = if (loved) lit else tint, enabled = track != null,
+    )
+}
+
 /** Swipe it sideways for the next or previous song. It steps back while the music is paused. */
 @Composable
 private fun PlayerCover(modifier: Modifier) {
     val player = LocalPlayer.current
+    val isPaper = LocalPalette.current.isPaper
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     val scale by animateFloatAsState(
@@ -205,7 +228,9 @@ private fun PlayerCover(modifier: Modifier) {
                 }
             },
         animationSpec = tween(350), label = "picture",
-    ) { key -> Cover(key, Modifier.fillMaxSize(), pixels = 1000, corner = 16.dp) }
+    ) { key ->
+        if (isPaper) PaperCover(key, Modifier.fillMaxSize()) else Cover(key, Modifier.fillMaxSize(), pixels = 1000, corner = 16.dp)
+    }
 }
 
 @Composable
@@ -220,11 +245,12 @@ private fun Controls() {
 
     Text(
         track?.title ?: "Not Playing", Modifier.fillMaxWidth().basicMarquee(),
-        style = pal.title.copy(fontSize = 25.sp), maxLines = 1,
+        style = pal.title.copy(fontSize = if (pal.isPaper) 36.sp else 25.sp), maxLines = 1,
     )
+    if (pal.isPaper) Spacer(Modifier.fillMaxWidth().height(11.dp).wavyUnderline(pal.accent))
     Text(
-        track?.let { "${it.artist} — ${it.album}" } ?: " ",
-        Modifier.padding(top = 2.dp).clickable(enabled = track != null, onClickLabel = "Show artist") {
+        track?.let { if (it.isLive) it.artist else "${it.artist} — ${it.album}" } ?: " ",
+        Modifier.padding(top = 2.dp).clickable(enabled = track != null && !track.isLive, onClickLabel = "Show artist") {
             track?.let { ui.show(Page.ArtistDetail(splitArtists(it.artist).first())) }
         },
         style = pal.list, color = pal.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -234,16 +260,19 @@ private fun Controls() {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Text(formatTime(shown), Modifier.align(Alignment.CenterStart), style = pal.caption, color = pal.secondaryText)
         StatusBadges(Modifier.clip(CircleShape).clickable(onClickLabel = "Sound details") { ui.sheet = Sheet.SoundDetails })
-        Text("-" + formatTime(max(player.duration - shown, 0.0)), Modifier.align(Alignment.CenterEnd), style = pal.caption, color = pal.secondaryText)
+        Text(if (player.isLive) "Live" else "-" + formatTime(max(player.duration - shown, 0.0)), Modifier.align(Alignment.CenterEnd), style = pal.caption, color = pal.secondaryText)
     }
     Row(
         Modifier.fillMaxWidth().padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconKey(Icons.Rounded.Replay10, "Back 10 seconds", { player.skip(-10.0) }, size = 30.dp)
+        IconKey(Icons.Rounded.Replay10, "Back 10 seconds", { player.skip(-10.0) }, size = 30.dp, enabled = !player.isLive)
         IconKey(Icons.Rounded.SkipPrevious, "Previous", { player.previous() }, size = 42.dp)
-        Box(
+        if (pal.isPaper) SketchButton(
+            if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            if (player.isPlaying) "Pause" else "Play", 78.dp, app::toggle, pal.accent,
+        ) else Box(
             Modifier.size(72.dp).clip(CircleShape).background(pal.text)
                 .clickable(role = Role.Button, onClickLabel = if (player.isPlaying) "Pause" else "Play", onClick = app::toggle),
             contentAlignment = Alignment.Center,
@@ -254,7 +283,7 @@ private fun Controls() {
             )
         }
         IconKey(Icons.Rounded.SkipNext, "Next", { player.next() }, size = 42.dp)
-        IconKey(Icons.Rounded.Forward10, "Forward 10 seconds", { player.skip(10.0) }, size = 30.dp)
+        IconKey(Icons.Rounded.Forward10, "Forward 10 seconds", { player.skip(10.0) }, size = 30.dp, enabled = !player.isLive)
     }
     val volume = rememberSystemVolume()
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -289,7 +318,7 @@ private fun RowScope.PlayerTab(icon: ImageVector, text: String, isOn: Boolean, o
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(icon, null, Modifier.size(23.dp), tint = color)
-        Text(text, style = pal.caption.copy(fontSize = 12.sp), color = color, maxLines = 1)
+        Text(text, style = pal.caption.copy(fontSize = pal.sp(12)), color = color, maxLines = 1)
     }
 }
 
@@ -300,7 +329,7 @@ private fun SeekBar(preview: MutableState<Float?>) {
     val pal = LocalPalette.current
     val thickness by animateDpAsState(if (preview.value != null) 13.dp else 7.dp, label = "seek")
     Canvas(Modifier.fillMaxWidth().height(40.dp).seekGestures(preview, tap = true)) {
-        drawLevel(preview.value ?: player.progress, thickness.toPx(), pal.accent)
+        drawLevel(if (player.isLive) 1f else preview.value ?: player.progress, thickness.toPx(), pal.accent)
     }
 }
 
@@ -311,7 +340,8 @@ private fun CurrentLine(modifier: Modifier) {
     val player = LocalPlayer.current
     val pal = LocalPalette.current
     val store = LocalLibrary.current.lyrics
-    val track = player.current
+    // Stations have no lyrics, but many tell what they are playing.
+    val track = player.current?.takeUnless { it.isLive }
     val lyrics by produceState<Lyrics?>(null, track?.id, ui.sheet == Sheet.Lyrics) {
         value = null
         value = track?.let { store.load(it)?.shown }
@@ -328,7 +358,9 @@ private fun CurrentLine(modifier: Modifier) {
     val line by remember {
         derivedStateOf {
             val found = lyrics
+            val live = player.liveLine
             when {
+                live != null -> live
                 found == null -> ""
                 !found.isSynced -> "Lyrics"
                 else -> found.lines.getOrNull(found.lineAt(player.currentTime + 0.25))?.text?.ifEmpty { "♪" } ?: "♪"
@@ -339,14 +371,14 @@ private fun CurrentLine(modifier: Modifier) {
         Crossfade(line, animationSpec = tween(250), label = "line") { text ->
             if (text.isNotEmpty()) {
                 Row(
-                    Modifier.clickable(onClickLabel = "Show lyrics") { ui.sheet = Sheet.Lyrics },
+                    Modifier.clickable(enabled = !player.isLive, onClickLabel = "Show lyrics") { ui.sheet = Sheet.Lyrics },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text, Modifier.weight(1f, fill = false), style = pal.list.copy(fontWeight = FontWeight.SemiBold), color = pal.text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = pal.secondaryText)
+                    if (!player.isLive) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(20.dp), tint = pal.secondaryText)
                 }
             }
         }

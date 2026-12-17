@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,7 +33,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.sachinth19.cadence.audio.SongAnalysis
+import com.sachinth19.cadence.data.Track
 import com.sachinth19.cadence.data.formatTime
+import com.sachinth19.cadence.data.isLive
 import com.sachinth19.cadence.data.splitArtists
 import com.sachinth19.cadence.extras.CardStyle
 import kotlinx.coroutines.launch
@@ -56,6 +59,10 @@ fun SongSheet(onDismiss: () -> Unit) {
     val track = player.current
     MenuSheet(track?.title ?: "Not Playing", onDismiss) {
         if (track == null) return@MenuSheet
+        if (track.isLive) {
+            StationMenu(track, onDismiss)
+            return@MenuSheet
+        }
         val isFavourite = library.isFavourite(track.id)
         MenuRow(
             if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
@@ -85,6 +92,31 @@ fun SongSheet(onDismiss: () -> Unit) {
             onDismiss()
         }
     }
+}
+
+/** What can be done with a live station. */
+@Composable
+private fun StationMenu(track: Track, onDismiss: () -> Unit) {
+    val radio = LocalApp.current.radio
+    val ui = LocalUi.current
+    val station = radio.station(track)
+    if (station != null) {
+        val isFavourite = radio.isFavourite(station)
+        MenuRow(
+            if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            if (isFavourite) "Remove from Favourites" else "Add to Favourites",
+        ) { radio.toggleFavourite(station); onDismiss() }
+    }
+    MenuRow(Icons.Rounded.Radio, "More Stations") {
+        ui.sheet = null
+        ui.showPlayer = false
+        ui.openTab(Tab.Radio)
+    }
+    MenuRow(Icons.Rounded.Equalizer, "Equalizer") {
+        ui.sheet = null
+        ui.showEqualizer = true
+    }
+    MenuRow(Icons.Rounded.GraphicEq, "Sound Details") { ui.sheet = Sheet.SoundDetails }
 }
 
 // Ringtone

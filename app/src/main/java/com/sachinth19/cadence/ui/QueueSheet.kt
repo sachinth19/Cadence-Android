@@ -191,6 +191,6 @@ private fun ModeKey(icon: ImageVector, text: String, isOn: Boolean, modifier: Mo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = color)
-        Text(text, style = pal.list.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
+        Text(text, style = pal.list.copy(fontSize = pal.sp(14), fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
     }
 }

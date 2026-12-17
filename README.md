@@ -21,7 +21,8 @@
 - Synced lyrics from files, tags or LRCLIB
 - Sleep timer, A-B repeat, bookmarks, playback speed
 - Live song wave that is also the seek bar
-- Dark, light and automatic themes with frosted glass, pages coloured by their cover, accent colours
+- Internet radio with stations in 12 Indian languages and from around the world
+- Themes: Dark, Light, Automatic, Paper, Retro; pages coloured by their cover, accent colours
 - Year in Music, ringtone maker, share pictures
 - Widget, Android Auto, notification, lock screen and headset controls
 - Backup and restore, updates from within the app

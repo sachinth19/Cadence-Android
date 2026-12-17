@@ -86,9 +86,21 @@ class Artwork(context: Context) {
         return if (bounds.outWidth > 0) store(data, "$id|${System.currentTimeMillis()}") else null
     }
 
+    /** The key of the picture stored for [id], if there is one. */
+    fun stored(id: String): String? = keyOf(id).takeIf { file(it).exists() }
+
+    /** Saves a downloaded picture. Returns null if it isn't an image. */
+    fun storePicture(data: ByteArray, id: String): String? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        return if (bounds.outWidth > 0) store(data, id) else null
+    }
+
+    private fun keyOf(id: String) = MessageDigest.getInstance("MD5").digest(id.toByteArray())
+        .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
     fun store(data: ByteArray, id: String): String? {
-        val key = MessageDigest.getInstance("MD5").digest(id.toByteArray())
-            .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+        val key = keyOf(id)
         val file = file(key)
         if (!file.exists() && runCatching { file.writeBytes(data) }.isFailure) {
             file.delete()

@@ -262,7 +262,7 @@ private fun BandFader(
     onChange: (Float) -> Unit,
 ) {
     val pal = LocalPalette.current
-    val small = pal.caption.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+    val small = pal.caption.copy(fontSize = pal.sp(9), fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             if (value == 0f) "0" else number("%+.1f", value).removeSuffix(".0"),

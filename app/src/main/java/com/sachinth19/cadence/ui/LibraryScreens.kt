@@ -100,6 +100,7 @@ fun LibraryPage(page: Page, importer: Importer) {
         Page.Home -> HomePage(importer)
         Page.Library -> LibraryHome(importer)
         Page.Search -> SearchPage()
+        Page.Radio -> RadioPage()
         Page.Songs -> TrackPage(
             "Songs", library.defaultOrder, showFormats = true, defaultSort = SortField.Artist,
             emptyMessage = "Add a music folder to see your songs.",
@@ -226,7 +227,7 @@ private fun LibraryRow(icon: ImageVector, text: String, onClick: () -> Unit) {
     Column(Modifier.clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(25.dp), tint = pal.text)
-            Text(text, Modifier.weight(1f).padding(start = 16.dp), style = pal.list.copy(fontSize = 18.sp), color = pal.text, maxLines = 1)
+            Text(text, Modifier.weight(1f).padding(start = 16.dp), style = pal.list.copy(fontSize = pal.sp(18)), color = pal.text, maxLines = 1)
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(22.dp), tint = pal.secondaryText)
         }
         Spacer(Modifier.padding(start = 41.dp).fillMaxWidth().height(0.5.dp).background(pal.line))
@@ -262,13 +263,13 @@ private fun CoverHeader(title: String, subtitle: String, details: String, artwor
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                title, style = pal.heading.copy(fontSize = 28.sp, textAlign = TextAlign.Center), color = pal.text,
+                title, style = pal.heading.copy(fontSize = pal.sp(28), textAlign = TextAlign.Center), color = pal.text,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (subtitle.isNotEmpty()) {
                 Text(
                     subtitle, if (onSubtitle != null) Modifier.clickable(onClick = onSubtitle).padding(2.dp) else Modifier.padding(2.dp),
-                    style = pal.list.copy(fontSize = 18.sp, fontWeight = FontWeight.Medium), color = pal.text,
+                    style = pal.list.copy(fontSize = pal.sp(18), fontWeight = FontWeight.Medium), color = pal.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -570,7 +571,7 @@ private fun YearPage() {
 private fun YearCard(title: String, content: @Composable () -> Unit) {
     val pal = LocalPalette.current
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(pal.card).padding(18.dp),
+        Modifier.fillMaxWidth().card(20.dp).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(title, style = pal.title)
@@ -592,7 +593,7 @@ private fun MonthBars(months: List<Int>) {
                     Modifier.fillMaxWidth().height((3 + 80 * count / top).dp)
                         .background(if (count > 0) pal.accent else pal.fill, RoundedCornerShape(4.dp))
                 )
-                Text("JFMAMJJASOND".substring(i, i + 1), style = pal.caption.copy(fontSize = 11.sp), color = pal.secondaryText)
+                Text("JFMAMJJASOND".substring(i, i + 1), style = pal.caption.copy(fontSize = pal.sp(11)), color = pal.secondaryText)
             }
         }
     }

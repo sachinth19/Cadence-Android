@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ private val Tab.icon: ImageVector
     get() = when (this) {
         Tab.Home -> Icons.Rounded.Home
         Tab.Library -> Icons.Rounded.LibraryMusic
+        Tab.Radio -> Icons.Rounded.Radio
         Tab.Search -> Icons.Rounded.Search
     }
 
@@ -126,7 +128,7 @@ private fun TabKey(tab: Tab, isOpen: Boolean, modifier: Modifier, onClick: () ->
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(tab.icon, null, Modifier.size(25.dp), tint = color)
-        Text(tab.title, style = pal.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
+        Text(tab.title, style = pal.caption.copy(fontSize = pal.sp(11), fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
     }
 }
 
@@ -177,12 +179,12 @@ private fun MiniPlayer(compact: Boolean, modifier: Modifier) {
         Cover(track?.artworkKey, Modifier.size(if (compact) 36.dp else 40.dp), corner = 20.dp)
         Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
             Text(
-                track?.title ?: "Not Playing", style = pal.list.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = pal.text,
+                track?.title ?: "Not Playing", style = pal.list.copy(fontSize = pal.sp(14), fontWeight = FontWeight.SemiBold), color = if (pal.isRetro) Retro.lcdGreen else pal.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            val below = if (dragged != null) "${formatTime(dragged * player.duration)} of ${formatTime(player.duration)}" else track?.artist
+            val below = if (dragged != null) "${formatTime(dragged * player.duration)} of ${formatTime(player.duration)}" else player.liveLine ?: track?.artist
             if (below != null) {
-                Text(below, style = pal.caption.copy(fontSize = 12.sp), color = pal.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(below, style = pal.caption.copy(fontSize = pal.sp(12)), color = pal.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         IconKey(

@@ -117,6 +117,7 @@ class PlaybackService : MediaLibraryService() {
             "songs" -> library.defaultOrder
             "favourites" -> library.favourites
             "recent" -> library.recentlyPlayed
+            "radio" -> app.radio.tracks(app.radio.favourites)
             "album" -> library.albums.firstOrNull { it.name == name }?.tracks.orEmpty()
             "artist" -> library.artists.firstOrNull { it.name == name }?.tracks.orEmpty()
             "playlist" -> library.playlist(name)?.let(library::tracksIn).orEmpty()
@@ -135,6 +136,7 @@ class PlaybackService : MediaLibraryService() {
                 folder("artists", "Artists"),
                 folder("songs", "Songs"),
                 folder("recent", "Recently Played"),
+                folder("radio", "Radio"),
             )
             "playlists" -> library.playlists.map { folder("playlist:${it.id}", it.name) }
             "albums" -> library.albums.map { folder("album:${it.name}", it.name, it.artworkKey) }

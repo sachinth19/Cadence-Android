@@ -71,6 +71,7 @@ import com.sachinth19.cadence.data.LyricLine
 import com.sachinth19.cadence.data.Lyrics
 import com.sachinth19.cadence.data.LyricsSource
 import com.sachinth19.cadence.data.Track
+import com.sachinth19.cadence.data.isLive
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -103,7 +104,7 @@ fun LyricsScreen() {
     var state by remember(track?.id) { mutableStateOf<LyricsState>(LyricsState.Loading) }
 
     LaunchedEffect(track?.id, version) {
-        if (track == null) {
+        if (track == null || track.isLive) {
             state = LyricsState.Missing
             return@LaunchedEffect
         }
