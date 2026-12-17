@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
@@ -37,12 +38,12 @@ import com.sachinth19.cadence.data.Library
 import kotlin.math.roundToInt
 
 enum class AppTheme(val title: String) {
+    Paper("Paper"),
     PitchBlack("Pitch Black"),
     Retro("Retro"),
     Normal("Normal"),
     Synthwave("Synthwave"),
     Terminal("Terminal"),
-    Paper("Paper"),
 }
 
 /** User-chosen accent colour; [Theme] keeps each theme's own. */
@@ -145,6 +146,19 @@ class Palette(
         AppTheme.Terminal -> "> $text"
         else -> text
     }
+
+    /** This theme on top of a darkened cover, with light text and the cover's own accent. */
+    fun onCover(text: Color, accent: Color) = Palette(
+        theme = theme, isDark = true,
+        background = background, sidebar = sidebar,
+        text = text, secondaryText = text.copy(alpha = 0.72f),
+        accent = accent, numbers = accent,
+        list = list,
+        heading = if (glow > 0) heading.glow(accent, glow) else heading.copy(color = text), glow = glow,
+        buttonFill = accent, buttonText = if (accent.luminance() > 0.34f) Color.Black else Color.White,
+        bar = bar, barLine = barLine,
+        visualizer = listOf(accent), eqPanel = text.copy(alpha = 0.1f),
+    )
 
     fun visualizerColor(index: Int, count: Int): Color {
         if (visualizer.size < 2 || count < 2) return visualizer.first()
@@ -278,11 +292,10 @@ private fun typography(family: FontFamily?): Typography {
 fun CadenceTheme(ui: UiState, content: @Composable () -> Unit) {
     val systemDark = isSystemInDarkTheme()
     val palette = remember(ui.theme, ui.accent, systemDark) { Palette.of(ui.theme, systemDark, ui.accent.color) }
-    val onAccent = if (palette.theme == AppTheme.Normal || palette.isSynthwave) Color.White else Color.Black
     val base = if (palette.isDark) darkColorScheme() else lightColorScheme()
     val colors = base.copy(
         primary = palette.accent,
-        onPrimary = onAccent,
+        onPrimary = onAccent(palette),
         background = palette.background,
         onBackground = palette.text,
         surface = palette.background,

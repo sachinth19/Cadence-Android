@@ -53,8 +53,10 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -196,16 +198,24 @@ fun Modifier.blockTouches(): Modifier =
 
 @Composable
 private fun ModernPlayer() {
+    if (usesCoverLook()) {
+        val pal = coverPalette()
+        Box(Modifier.fillMaxSize().blockTouches()) {
+            CoverBackdrop(dim = 0.45f, Modifier.fillMaxSize())
+            CompositionLocalProvider(LocalPalette provides pal, LocalContentColor provides pal.text) {
+                PlayerPage(Modifier.fillMaxSize())
+            }
+        }
+    } else {
+        PlayerPage(Modifier.fillMaxSize().background(LocalPalette.current.background).playerBackground().blockTouches())
+    }
+}
+
+@Composable
+private fun PlayerPage(modifier: Modifier) {
     val ui = LocalUi.current
     val pal = LocalPalette.current
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(pal.background)
-            .playerBackground()
-            .blockTouches()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
+    Column(modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconKey(Icons.Filled.KeyboardArrowDown, "Close player", { ui.showPlayer = false }, size = 30.dp)
             Spacer(Modifier.weight(1f))
@@ -284,7 +294,9 @@ private fun ModernControls() {
     SongWave(preview)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(formatTime(shown), style = pal.caption, color = pal.secondaryText)
-        Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) { StatusBadges() }
+        Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+            StatusBadges(Modifier.clickable(onClickLabel = "Sound details") { ui.sheet = Sheet.SoundDetails })
+        }
         Text("-" + formatTime(max(player.duration - shown, 0.0)), style = pal.caption, color = pal.secondaryText)
     }
     if (pal.isPaper) {

@@ -10,14 +10,18 @@ import com.sachinth19.cadence.audio.FilterKind
 import com.sachinth19.cadence.audio.FilterSpec
 import com.sachinth19.cadence.audio.Loudness
 import com.sachinth19.cadence.audio.parseAutoEq
+import com.sachinth19.cadence.data.CoverColors
+import com.sachinth19.cadence.data.FoundLyrics
 import com.sachinth19.cadence.data.Play
 import com.sachinth19.cadence.data.SmartOrder
 import com.sachinth19.cadence.data.SmartPlaylist
 import com.sachinth19.cadence.data.TagReader
 import com.sachinth19.cadence.data.Track
 import com.sachinth19.cadence.data.YearInMusic
+import com.sachinth19.cadence.data.cleanTitle
 import com.sachinth19.cadence.data.groupArtists
 import com.sachinth19.cadence.data.parseLyrics
+import com.sachinth19.cadence.data.pickLyrics
 import com.sachinth19.cadence.data.splitArtists
 import com.sachinth19.cadence.extras.RingtoneMaker
 import com.sachinth19.cadence.extras.isNewer
@@ -195,5 +199,55 @@ class FeatureTest {
         assertEquals(44100, header.getInt(24))
         assertEquals(176400, header.getInt(28))
         assertEquals(8, header.getInt(40))
+    }
+
+    @Test
+    fun wordTimesAreRead() {
+        val line = parseLyrics("[00:10.00]<00:10.00> Hello <00:10.50> big <00:11.00> world <00:12.00>")!!.lines.single()
+        assertEquals("Hello big world", line.text)
+        assertEquals(listOf("Hello", "big", "world"), line.words.map { line.text.substring(it.start, it.end) })
+        assertEquals(listOf(10.0, 10.5, 11.0), line.words.map { it.time })
+        assertEquals(12.0, parseLyrics("[00:10]Hi")!!.shifted(2.0).lines.single().time!!, 1e-9)
+    }
+
+    @Test
+    fun downloadedTitlesAreCleaned() {
+        assertEquals("Illuminati", cleanTitle("Illuminati (From \"Aavesham\") [320kbps]", listOf("Dabzee")))
+        assertEquals("Illuminati", cleanTitle("01. Dabzee - Illuminati - SomeSite.com", listOf("Dabzee")))
+        assertEquals("Blinding Lights", cleanTitle("Blinding_Lights", emptyList()))
+        assertEquals("99 Problems", cleanTitle("99 Problems", emptyList()))
+        assertEquals("7-Eleven", cleanTitle("7-Eleven", emptyList()))
+        assertEquals("(Intro)", cleanTitle("(Intro)", emptyList()))
+    }
+
+    @Test
+    fun onlineLyricsMustFitTheSong() {
+        val right = FoundLyrics("Illuminati", "Sushin Shyam, Dabzee", 151.0, "[00:01]a", "a")
+        val long = right.copy(duration = 160.0)
+        val other = FoundLyrics("Illuminati", "Someone Else", 200.0, "[00:01]x", "x")
+        val artists = listOf("Dabzee")
+        assertEquals("[00:01]a", pickLyrics(listOf(other, long, right), "Illuminati", artists, 150.0))
+        assertEquals("a", pickLyrics(listOf(other, long), "Illuminati", artists, 150.0))
+        assertNull(pickLyrics(listOf(other), "Illuminati", artists, 150.0))
+        assertNull(pickLyrics(listOf(right), "Another Song", artists, 151.0))
+    }
+
+    @Test
+    fun coversGiveTheirStrongestColour() {
+        val grey = 0xFF808080.toInt()
+        val color = CoverColors.vivid(IntArray(100) { if (it < 60) grey else if (it < 90) 0xFF103080.toInt() else 0xFF802010.toInt() })!!
+        assertTrue((color and 0xFF) > (color shr 16 and 0xFF))
+        assertNull(CoverColors.vivid(IntArray(100) { grey }))
+    }
+
+    @Test
+    fun blurKeepsFlatAreasAndSpreadsPoints() {
+        val flat = IntArray(64) { 0xFF405060.toInt() }
+        CoverColors.blur(flat, 8, 8, 2)
+        assertTrue(flat.all { it == 0xFF405060.toInt() })
+        val point = IntArray(81) { 0xFF000000.toInt() }.also { it[40] = 0xFFFFFFFF.toInt() }
+        CoverColors.blur(point, 9, 9, 1)
+        assertTrue(point[40] and 0xFF in 1..60)
+        assertTrue(point[31] and 0xFF > 0)
     }
 }

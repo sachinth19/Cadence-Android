@@ -25,8 +25,11 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** The shape of a song for its wave, and how loud it is. */
-class SongAnalysis(val wave: FloatArray, val lufs: Float?) {
+/**
+ * The shape of a song for its wave, how loud it is, and where its sound begins and ends in seconds,
+ * leaving out silence.
+ */
+class SongAnalysis(val wave: FloatArray, val lufs: Float?, val start: Float, val end: Float) {
     /** Volume that brings loud songs down to a common level. Quiet songs are left alone. */
     val evenGain: Float get() = if (lufs == null) 1f else 10f.pow((TARGET_LUFS - lufs) / 20).coerceIn(0.1f, 1f)
 
@@ -70,10 +73,18 @@ class SongAnalyzer(private val context: Context) {
         val counts = IntArray(SongAnalysis.POINTS)
         var loudness: Loudness? = null
         var position = 0L
+        var first = -1.0
+        var last = 0.0
         val decoded = decode(Uri.parse(track.uri), 0.0, track.duration + 1) { samples, frames, channels, rate ->
             val meter = loudness ?: Loudness(rate, channels).also { loudness = it }
             meter.add(samples, frames)
             for (i in 0 until frames) {
+                for (c in 0 until channels) {
+                    if (abs(samples[i * channels + c]) > SILENCE) {
+                        last = (position + i).toDouble() / rate
+                        if (first < 0) first = last
+                    }
+                }
                 val point = ((position + i) / (track.duration * rate) * SongAnalysis.POINTS).toInt()
                 if (point < SongAnalysis.POINTS) {
                     val s = samples[i * channels]
@@ -87,7 +98,7 @@ class SongAnalyzer(private val context: Context) {
         val wave = FloatArray(SongAnalysis.POINTS) { if (counts[it] > 0) sqrt(sums[it] / counts[it]).toFloat() else 0f }
         val top = max(wave.max(), 1e-4f)
         for (i in wave.indices) wave[i] = (wave[i] / top).pow(0.8f)
-        return SongAnalysis(wave, loudness?.result()?.toFloat())
+        return SongAnalysis(wave, loudness?.result()?.toFloat(), max(first, 0.0).toFloat(), if (first < 0) track.duration.toFloat() else last.toFloat())
     }
 
     /**
@@ -185,7 +196,9 @@ class SongAnalyzer(private val context: Context) {
         return runCatching {
             DataInputStream(file.inputStream().buffered()).use { input ->
                 val lufs = input.readFloat()
-                SongAnalysis(FloatArray(SongAnalysis.POINTS) { input.readFloat() }, lufs.takeIf { !it.isNaN() })
+                val wave = FloatArray(SongAnalysis.POINTS) { input.readFloat() }
+                // Files from version 0.2.0 end here, so reading on fails and the song is analysed again.
+                SongAnalysis(wave, lufs.takeIf { !it.isNaN() }, input.readFloat(), input.readFloat())
             }
         }.getOrNull()
     }
@@ -195,11 +208,16 @@ class SongAnalyzer(private val context: Context) {
             DataOutputStream(file.outputStream().buffered()).use { output ->
                 output.writeFloat(analysis.lufs ?: Float.NaN)
                 analysis.wave.forEach(output::writeFloat)
+                output.writeFloat(analysis.start)
+                output.writeFloat(analysis.end)
             }
         }
     }
 
     private companion object {
         const val TIMEOUT_US = 5000L
+
+        /** About −50 dB. Anything quieter counts as silence. */
+        const val SILENCE = 0.003f
     }
 }

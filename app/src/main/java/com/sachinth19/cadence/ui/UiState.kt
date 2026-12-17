@@ -26,7 +26,7 @@ sealed interface Page {
 }
 
 /** Panels that slide up over the library. */
-enum class Sheet { Queue, Options, Song, Lyrics, Ringtone }
+enum class Sheet { Queue, Options, Song, Lyrics, Ringtone, SoundDetails }
 
 /** The full player of the Retro theme. */
 enum class RetroPlayer(val title: String) { Turntable("Turntable"), Cassette("Cassette") }
@@ -47,7 +47,7 @@ class UiState(private val prefs: SharedPreferences) {
     /** Something covers the library. */
     val isCovered: Boolean get() = showPlayer || showEqualizer || showSettings
 
-    var theme by mutableStateOf(AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.PitchBlack)
+    var theme by mutableStateOf(AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.Paper)
         private set
     var accent by mutableStateOf(AccentChoice.entries.firstOrNull { it.name == prefs.getString("accent", null) } ?: AccentChoice.Theme)
         private set
@@ -56,7 +56,11 @@ class UiState(private val prefs: SharedPreferences) {
     var showVisualizer by mutableStateOf(prefs.getBoolean("showVisualizer", true))
         private set
 
-    /** Tint the player with the current cover's colour. */
+    /** Look for missing lyrics on LRCLIB. */
+    var onlineLyrics by mutableStateOf(prefs.getBoolean("onlineLyrics", true))
+        private set
+
+    /** Give the player the current cover's colours and a blurred cover behind it. */
     var artworkBackground by mutableStateOf(prefs.getBoolean("artworkBackground", false))
         private set
 
@@ -79,6 +83,7 @@ class UiState(private val prefs: SharedPreferences) {
         retroPlayer = RetroPlayer.entries.firstOrNull { it.name == prefs.getString("retroPlayer", null) } ?: retroPlayer
         showVisualizer = prefs.getBoolean("showVisualizer", true)
         artworkBackground = prefs.getBoolean("artworkBackground", false)
+        onlineLyrics = prefs.getBoolean("onlineLyrics", true)
     }
 
     fun open(page: Page) {
@@ -109,6 +114,11 @@ class UiState(private val prefs: SharedPreferences) {
     fun changeShowVisualizer(on: Boolean) {
         showVisualizer = on
         prefs.edit().putBoolean("showVisualizer", on).apply()
+    }
+
+    fun changeOnlineLyrics(on: Boolean) {
+        onlineLyrics = on
+        prefs.edit().putBoolean("onlineLyrics", on).apply()
     }
 
     fun changeArtworkBackground(on: Boolean) {

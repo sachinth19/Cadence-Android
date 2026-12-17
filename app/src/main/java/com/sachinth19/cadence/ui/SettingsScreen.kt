@@ -112,7 +112,7 @@ private fun Appearance() {
             for (choice in AccentChoice.entries) AccentDot(choice, ui.accent == choice) { ui.changeAccent(choice) }
         }
     }
-    SwitchRow("Album Colour", "Tint the player with the cover. Not used in Retro.", ui.artworkBackground) { ui.changeArtworkBackground(it) }
+    SwitchRow("Album Colours", "The player takes its colours and a blurred background from the cover. Not used in Retro.", ui.artworkBackground) { ui.changeArtworkBackground(it) }
     SwitchRow("Visualizer", "Move the wave with the music.", ui.showVisualizer) { ui.changeShowVisualizer(it) }
 }
 
@@ -120,6 +120,7 @@ private fun Appearance() {
 private fun LibrarySettings(importer: Importer) {
     val app = LocalApp.current
     val library = LocalLibrary.current
+    val ui = LocalUi.current
     val pal = LocalPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -151,6 +152,10 @@ private fun LibrarySettings(importer: Importer) {
             tell("Library is up to date.")
         }
     }
+    SwitchRow(
+        "Find Lyrics Online", "Looks on LRCLIB, a free lyrics database, when a song has none. Only its title and artist are sent.",
+        ui.onlineLyrics,
+    ) { ui.changeOnlineLyrics(it) }
     ActionRow("Back Up", "Playlists, favourites, play counts, edited details and settings. Not the music itself.") {
         save.launch("cadence-backup.json")
     }
@@ -164,6 +169,7 @@ private fun PlaybackSettings() {
     Section("Crossfade") {
         Segmented(listOf(0, 2, 4, 6, 8, 12), player.crossfade, { if (it == 0) "Off" else "$it s" }) { player.changeCrossfade(it) }
     }
+    SwitchRow("Skip Silence", "Leaves out quiet gaps at the beginning and end of songs.", player.skipSilence) { player.changeSkipSilence(it) }
     SwitchRow("Even Volume", "Turns loud songs down so every song sounds about as loud.", player.evenVolume) { player.changeEvenVolume(it) }
     SwitchRow("Limiter", "Stops loud peaks from distorting when the equalizer boosts.", player.limiterEnabled) { player.changeLimiter(it) }
     SwitchRow(

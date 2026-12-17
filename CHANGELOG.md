@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-17
+
+### Added
+- Missing lyrics are looked up on LRCLIB and saved. Can be turned off in Settings.
+- Full-screen lyrics over the blurred cover, lit up word by word where the lyrics have word times, with timing correction.
+- Skip Silence leaves out quiet gaps at the beginning and end of songs.
+- Sound Details shows what is in the file, what Cadence does to it and where it plays.
+
+### Changed
+- Paper is the default theme.
+- Album Colours gives the player the cover's own accent and a blurred background.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

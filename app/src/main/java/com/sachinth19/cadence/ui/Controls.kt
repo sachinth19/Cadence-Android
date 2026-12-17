@@ -65,6 +65,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -232,7 +233,7 @@ fun Palette.buttonType(size: Int) = when {
 }
 
 /** Text colour on an accent-coloured background. */
-fun onAccent(pal: Palette): Color = if (pal.theme == AppTheme.Normal || pal.isSynthwave) Color.White else Color.Black
+fun onAccent(pal: Palette): Color = if (pal.accent.luminance() < 0.34f) Color.White else Color.Black
 
 /** Theme-matched push button. */
 @Composable

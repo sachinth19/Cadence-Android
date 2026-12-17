@@ -2,39 +2,26 @@ package com.sachinth19.cadence.ui
 
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -42,11 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sachinth19.cadence.audio.SongAnalysis
-import com.sachinth19.cadence.data.Lyrics
 import com.sachinth19.cadence.data.formatTime
 import com.sachinth19.cadence.data.splitArtists
 import com.sachinth19.cadence.extras.CardStyle
@@ -90,96 +74,10 @@ fun SongSheet(onDismiss: () -> Unit) {
         if (app.ringtones.isSupported) {
             MenuRow(Icons.Filled.NotificationsActive, "Make a Ringtone") { ui.sheet = Sheet.Ringtone }
         }
+        MenuRow(Icons.Filled.GraphicEq, "Sound Details") { ui.sheet = Sheet.SoundDetails }
         MenuRow(Icons.Filled.Edit, "Edit Details") {
             ui.editingTrack = library.track(track.id) ?: track
             onDismiss()
-        }
-    }
-}
-
-// Lyrics
-
-/** Lyrics that follow the song. Tap a line to jump to it. */
-@Composable
-fun LyricsSheet(onDismiss: () -> Unit) {
-    val player = LocalPlayer.current
-    val library = LocalLibrary.current
-    val pal = LocalPalette.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val track = player.current
-    var version by remember { mutableStateOf(0) }
-    var loading by remember { mutableStateOf(true) }
-    val lyrics by produceState<Lyrics?>(null, track?.id, version) {
-        loading = true
-        value = null
-        value = track?.let { library.lyrics.load(it) }
-        loading = false
-    }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || track == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            if (library.lyrics.choose(track, uri)) version++
-            else Toast.makeText(context, "No lyrics found in that file.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = pal.sidebar,
-        contentColor = pal.text,
-    ) {
-        Column(Modifier.fillMaxHeight(0.9f).navigationBarsPadding()) {
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(track?.title ?: "Not Playing", Modifier.weight(1f), style = pal.list.copy(fontWeight = FontWeight.Bold), color = pal.text, maxLines = 1)
-                if (track != null) KeyButton(if (lyrics == null) "Add" else "Replace", { picker.launch(arrayOf("*/*")) })
-            }
-            val shown = lyrics
-            when {
-                shown != null -> LyricLines(shown)
-                !loading -> Message(
-                    "No Lyrics",
-                    "Put an .lrc file with the same name beside the song, or tap Add to choose one. Lyrics inside the song's tags show by themselves.",
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LyricLines(lyrics: Lyrics) {
-    val player = LocalPlayer.current
-    val pal = LocalPalette.current
-    val list = rememberLazyListState()
-    val current by remember(lyrics) { derivedStateOf { lyrics.lineAt(player.currentTime + 0.2) } }
-    LaunchedEffect(lyrics, current) {
-        if (current >= 0 && !list.isScrollInProgress) {
-            val height = list.layoutInfo.viewportSize.height
-            list.animateScrollToItem(current, -height / 3)
-        }
-    }
-    LazyColumn(Modifier.fillMaxWidth(), list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp)) {
-        itemsIndexed(lyrics.lines) { i, line ->
-            val isCurrent = i == current
-            Text(
-                line.text.ifEmpty { if (lyrics.isSynced) "♪" else " " },
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (line.time != null) Modifier.clickable { player.seek(line.time) } else Modifier)
-                    .padding(vertical = if (lyrics.isSynced) 9.dp else 3.dp),
-                style = pal.list.copy(
-                    fontSize = pal.list.fontSize * if (lyrics.isSynced) 1.4f else 1.15f,
-                    lineHeight = pal.list.fontSize * 1.9f,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = if (lyrics.isSynced) TextAlign.Center else TextAlign.Start,
-                ),
-                color = when {
-                    !lyrics.isSynced -> pal.text
-                    isCurrent -> pal.accent
-                    else -> pal.text.copy(alpha = 0.5f)
-                },
-            )
         }
     }
 }

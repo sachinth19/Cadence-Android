@@ -91,8 +91,11 @@ fun CadenceRoot(app: CadenceApp) {
             val ui = app.ui
             val pal = LocalPalette.current
             // The Retro Deck's panels are light aluminium although the theme is dark.
-            val light = !pal.isDark || (pal.isRetro && (ui.showPlayer || ui.showEqualizer) && !ui.showSettings)
-            SystemBarIcons(darkStatus = light, darkNavigation = light || (pal.isRetro && !ui.showSettings))
+            val showLyrics = ui.sheet == Sheet.Lyrics
+            val coverLook = usesCoverLook() && ui.showPlayer && !ui.showEqualizer && !ui.showSettings
+            val onMetal = pal.isRetro && (ui.showPlayer || ui.showEqualizer) && !ui.showSettings
+            val light = !showLyrics && !coverLook && (!pal.isDark || onMetal)
+            SystemBarIcons(darkStatus = light, darkNavigation = light || (pal.isRetro && !ui.showSettings && !showLyrics))
             val importer = rememberImporter(app)
             NotificationPermission()
 
@@ -108,7 +111,7 @@ fun CadenceRoot(app: CadenceApp) {
 
                 AnimatedVisibility(ui.showPlayer, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
                     BackHandler { ui.showPlayer = false }
-                    CompositionLocalProvider(LocalVisualsActive provides !ui.showEqualizer) {
+                    CompositionLocalProvider(LocalVisualsActive provides (!ui.showEqualizer && !showLyrics)) {
                         NowPlayingScreen(importer)
                     }
                 }
@@ -120,15 +123,19 @@ fun CadenceRoot(app: CadenceApp) {
                     BackHandler { ui.showSettings = false }
                     SettingsScreen(importer)
                 }
+                AnimatedVisibility(showLyrics, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                    BackHandler { ui.sheet = null }
+                    LyricsScreen()
+                }
             }
 
             when (ui.sheet) {
                 Sheet.Queue -> QueueSheet { ui.sheet = null }
                 Sheet.Options -> OptionsSheet { ui.sheet = null }
                 Sheet.Song -> SongSheet { ui.sheet = null }
-                Sheet.Lyrics -> LyricsSheet { ui.sheet = null }
                 Sheet.Ringtone -> RingtoneSheet { ui.sheet = null }
-                null -> Unit
+                Sheet.SoundDetails -> SoundDetailsSheet { ui.sheet = null }
+                Sheet.Lyrics, null -> Unit
             }
             RenameDialog()
             EditTrackDialog()

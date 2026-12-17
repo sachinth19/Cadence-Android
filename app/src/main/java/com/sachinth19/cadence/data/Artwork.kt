@@ -11,6 +11,7 @@ import java.security.MessageDigest
 class Artwork(context: Context) {
     private val dir = File(context.filesDir, "artwork").apply { mkdirs() }
     private val colors = LruCache<String, Int>(200)
+    private val vivid = LruCache<String, Int>(200)
     private val cache = object : LruCache<String, Bitmap>(32 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
     }
@@ -34,12 +35,33 @@ class Artwork(context: Context) {
         return bitmap
     }
 
+    /** The most striking colour of a cover as ARGB, or null if it is grey. Call off the main thread. */
+    fun vividColor(key: String): Int? {
+        vivid.get(key)?.let { return it.takeIf { color -> color != 0 } }
+        val bitmap = load(key, 64) ?: return null
+        return CoverColors.vivid(pixels(bitmap)).also { vivid.put(key, it ?: 0) }
+    }
+
+    /** A small, soft version of a cover that can be stretched over the whole screen. Call off the main thread. */
+    fun blurred(key: String): Bitmap? {
+        cache.get("$key@blur")?.let { return it }
+        val small = Bitmap.createScaledBitmap(load(key, 64) ?: return null, BLUR_SIZE, BLUR_SIZE, true)
+        val pixels = pixels(small)
+        CoverColors.blur(pixels, BLUR_SIZE, BLUR_SIZE, 5)
+        val bitmap = Bitmap.createBitmap(pixels, BLUR_SIZE, BLUR_SIZE, Bitmap.Config.ARGB_8888)
+        cache.put("$key@blur", bitmap)
+        return bitmap
+    }
+
+    private fun pixels(bitmap: Bitmap) = IntArray(bitmap.width * bitmap.height).also {
+        bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    }
+
     /** The average colour of a cover as ARGB. Call off the main thread. */
     fun averageColor(key: String): Int? {
         colors.get(key)?.let { return it }
         val bitmap = load(key, 64) ?: return null
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val pixels = pixels(bitmap)
         var r = 0L
         var g = 0L
         var b = 0L
@@ -70,5 +92,9 @@ class Artwork(context: Context) {
             return null
         }
         return key
+    }
+
+    private companion object {
+        const val BLUR_SIZE = 48
     }
 }

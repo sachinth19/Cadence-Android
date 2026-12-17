@@ -9,7 +9,7 @@ plugins {
 
 // Releases pass their tag, e.g. "v0.1.0".
 val appVersion = providers.environmentVariable("VERSION").orNull
-    ?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.2.0"
+    ?.removePrefix("v")?.takeIf { it.isNotBlank() } ?: "0.3.0"
 
 // The latest entry of the changelog, shown under "What's new". Base64 keeps it a plain string.
 val changes = rootProject.file("CHANGELOG.md").readText().split("\n## ").getOrElse(1) { "" }

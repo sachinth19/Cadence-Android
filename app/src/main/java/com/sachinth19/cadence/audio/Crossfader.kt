@@ -28,8 +28,8 @@ class Crossfader(private val main: ExoPlayer, createTail: () -> ExoPlayer) {
     var fadeIn = 1f
         private set
 
-    /** Call often while playing. [nextIndex] is null when no song follows. */
-    fun tick(lengthMs: Long, durationMs: Long, nextIndex: Int?) {
+    /** Call often while playing. The next song starts at [nextStartMs]; [nextIndex] is null when none follows. */
+    fun tick(lengthMs: Long, durationMs: Long, nextIndex: Int?, nextStartMs: Long) {
         if (isFading) {
             val t = (SystemClock.elapsedRealtime() - fadeStarted).toDouble() / fadeLength
             if (t >= 1) {
@@ -65,7 +65,7 @@ class Crossfader(private val main: ExoPlayer, createTail: () -> ExoPlayer) {
             fadeStarted = SystemClock.elapsedRealtime()
             fadeIn = 0f
             main.volume = 0f
-            main.seekTo(nextIndex, 0)
+            main.seekTo(nextIndex, nextStartMs)
         }
     }
 

@@ -47,6 +47,9 @@ import androidx.media3.common.Player as Media3Player
 /** A song in the queue. [uid] tells repeated songs apart. */
 data class QueueItem(val uid: Long, val track: Track)
 
+/** The sound in a file. Values are 0 where the format doesn't say. */
+data class StreamInfo(val sampleRate: Int, val bits: Int, val channels: Int, val bitrate: Int)
+
 /** How much of the original recording a file keeps. */
 enum class Quality(val title: String) { HiRes("Hi-Res"), Lossless("Lossless") }
 
@@ -80,6 +83,10 @@ class Player(
     var formatInfo by mutableStateOf("")
         private set
 
+    /** What the file holds, for the sound details. */
+    var stream by mutableStateOf<StreamInfo?>(null)
+        private set
+
     /** Null for compressed formats such as MP3. */
     var quality by mutableStateOf<Quality?>(null)
         private set
@@ -108,6 +115,10 @@ class Player(
 
     /** Seconds that songs overlap; 0 is off. */
     var crossfade by mutableIntStateOf(prefs.getInt("crossfade", 0))
+        private set
+
+    /** Leaves out silence at the beginning and end of songs. */
+    var skipSilence by mutableStateOf(prefs.getBoolean("skipSilence", false))
         private set
 
     var sleepAtEndOfTrack by mutableStateOf(false)
@@ -265,6 +276,9 @@ class Player(
             .build()
     }
 
+    /** The exact position, for animations that need it more often than [currentTime] changes. */
+    fun position(): Double = if (current == null) 0.0 else exo.currentPosition / 1000.0
+
     private fun startedSong() {
         currentTime = 0.0
         countedCurrent = false
@@ -382,6 +396,7 @@ class Player(
         currentIndex = -1
         formatInfo = ""
         quality = null
+        stream = null
         startedSong()
         saveQueue()
     }
@@ -478,6 +493,11 @@ class Player(
         applyVolume()
     }
 
+    fun changeSkipSilence(on: Boolean) {
+        skipSilence = on
+        prefs.edit().putBoolean("skipSilence", on).apply()
+    }
+
     fun changeCrossfade(seconds: Int) {
         crossfade = seconds
         prefs.edit().putInt("crossfade", seconds).apply()
@@ -505,6 +525,7 @@ class Player(
         bitPerfect = prefs.getBoolean("bitPerfect", false)
         evenVolume = prefs.getBoolean("evenVolume", false)
         crossfade = prefs.getInt("crossfade", 0)
+        skipSilence = prefs.getBoolean("skipSilence", false)
         applySpeed()
         updateEffects()
         applyVolume()
@@ -637,21 +658,47 @@ class Player(
             return
         }
         if (abs(currentTime - savedPosition) > 10) savePosition()
-        if (crossfade > 0 && a == null && !sleepAtEndOfTrack && repeatMode != RepeatMode.One) {
-            val following = when {
-                currentIndex < queue.lastIndex -> currentIndex + 1
-                repeatMode == RepeatMode.All && queue.size > 1 -> 0
-                else -> null
-            }
-            val wasFading = crossfader.isFading
-            crossfader.tick(crossfade * 1000L, if (exo.duration > 0) exo.duration else 0, following)
-            if (wasFading || crossfader.isFading) applyVolume()
-        }
+        if (a == null && !sleepAtEndOfTrack && repeatMode != RepeatMode.One && moveOn(position)) return
         val track = current ?: return
         if (!countedCurrent && track.duration > 0 && position >= min(track.duration * 0.5, 240.0)) {
             countedCurrent = true
             onTrackPlayed(track.id)
         }
+    }
+
+    /** Crossfades and leaves out silence. True if the next song has been started. */
+    private fun moveOn(position: Double): Boolean {
+        val sound = analysis?.takeIf { skipSilence }
+        if (sound != null && position < sound.start - 0.4) {
+            exo.seekTo(((sound.start - 0.1) * 1000).toLong())
+            return true
+        }
+        val following = when {
+            currentIndex < queue.lastIndex -> currentIndex + 1
+            repeatMode == RepeatMode.All && queue.size > 1 -> 0
+            else -> null
+        }
+        val nextStart = following?.let { soundStartMs(queue[it].track) } ?: 0L
+        // Where the sound ends, with a moment to spare; the end of the file otherwise.
+        val length = if (exo.duration > 0) exo.duration else 0L
+        val end = if (sound != null && sound.end > 0) min(length, (sound.end * 1000).toLong() + 250) else length
+        if (crossfade > 0 && end > 0) {
+            val wasFading = crossfader.isFading
+            crossfader.tick(crossfade * 1000L, end, following, nextStart)
+            if (wasFading || crossfader.isFading) applyVolume()
+            if (!wasFading && crossfader.isFading) return true
+        }
+        if (sound != null && following != null && !crossfader.isFading && end < length - 500 && position * 1000 >= end) {
+            exo.seekTo(following, nextStart)
+            return true
+        }
+        return false
+    }
+
+    /** Where a song begins when silence is left out. */
+    private fun soundStartMs(track: Track): Long {
+        val start = songs.cached(track)?.takeIf { skipSilence }?.start ?: return 0
+        return if (start > 0.4f) ((start - 0.1f) * 1000).toLong() else 0
     }
 
     private inner class Listener : Media3Player.Listener {
@@ -694,6 +741,17 @@ class Player(
             val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } ?: return
             val format = group.getTrackFormat(0)
             formatInfo = describe(format)
+            stream = StreamInfo(
+                sampleRate = max(format.sampleRate, 0),
+                bits = when (format.pcmEncoding) {
+                    C.ENCODING_PCM_16BIT -> 16
+                    C.ENCODING_PCM_24BIT -> 24
+                    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32
+                    else -> 0
+                },
+                channels = max(format.channelCount, 0),
+                bitrate = max(format.bitrate, 0),
+            )
             quality = when {
                 current?.isLossless != true && format.sampleMimeType != MimeTypes.AUDIO_ALAC -> null
                 format.sampleRate > 48000 || format.pcmEncoding in HIGH_RESOLUTION -> Quality.HiRes
